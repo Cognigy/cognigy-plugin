@@ -458,24 +458,23 @@ function transformConfigForApi(
     }
 
     case "goTo": {
-      if (config.flowNode) return config;
-      const {
-        flowId: targetFlowId,
-        nodeId: targetNodeId,
-        mode: goToMode,
-        ...rest
-      } = config;
+      // `mode` is this tool's alias for executionMode. Rename it on every
+      // path: an update that only changes the mode sends neither flowNode nor
+      // flowId/nodeId, and the runtime ignores a stored `mode` key.
+      const { mode: goToMode, ...withoutMode } = config;
+      const renamed =
+        goToMode !== undefined
+          ? { ...withoutMode, executionMode: goToMode }
+          : config;
+      if (renamed.flowNode) return renamed;
+      const { flowId: targetFlowId, nodeId: targetNodeId, ...rest } = renamed;
       if (targetFlowId || targetNodeId) {
-        const baseConfig = {
+        return {
           flowNode: { flow: targetFlowId ?? "", node: targetNodeId ?? "" },
           ...rest,
         };
-        if (goToMode !== undefined) {
-          return { ...baseConfig, executionMode: goToMode };
-        }
-        return baseConfig;
       }
-      return config;
+      return renamed;
     }
 
     case "httpRequest": {
