@@ -1,3 +1,12 @@
+## [1.26.1](https://github.com/Cognigy/cognigy-plugin/compare/v1.26.0...v1.26.1) (2026-11-30)
+
+### Bug Fixes
+
+* **audit:** attribute plugin writes again on Cognigy 2026.22.0+ ([#87](https://github.com/Cognigy/cognigy-plugin/issues/87)) [skip ci] ([c45a2fe](https://github.com/Cognigy/cognigy-plugin/commit/c45a2fef684b353dbe7e22d121a4eb211daf3d85))
+* **flow-nodes:** use the real Go To execution modes and reject others ([#92](https://github.com/Cognigy/cognigy-plugin/issues/92)) ([587e322](https://github.com/Cognigy/cognigy-plugin/commit/587e322d19b82f0ce321ae13cb803fe19697c8df)), closes [#54](https://github.com/Cognigy/cognigy-plugin/issues/54)
+* **tools:** bring the tool definitions payload back under budget ([#93](https://github.com/Cognigy/cognigy-plugin/issues/93)) ([044f4db](https://github.com/Cognigy/cognigy-plugin/commit/044f4db86e33a24dd853cf6d0b598a9c058b54df)), closes [#87](https://github.com/Cognigy/cognigy-plugin/issues/87) [#91](https://github.com/Cognigy/cognigy-plugin/issues/91)
+* **tools:** reject multi-type tool parameters, allow one type plus null ([#91](https://github.com/Cognigy/cognigy-plugin/issues/91)) [skip ci] ([8f6d136](https://github.com/Cognigy/cognigy-plugin/commit/8f6d1366a6590e46e4645421868c93b7eb1cccf9)), closes [#61](https://github.com/Cognigy/cognigy-plugin/issues/61)
+
 ## [1.26.0](https://github.com/Cognigy/cognigy-plugin/compare/v1.25.0...v1.26.0) (2026-11-26)
 
 ### Features
