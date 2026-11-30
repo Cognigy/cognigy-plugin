@@ -704,7 +704,7 @@ export const tools: ToolDefinition[] = [
             parameters: {
               type: "string",
               description:
-                'JSON Schema string for tool parameters (tool, http). Top level must be {"type":"object","properties":{...},"required":[...]}: "required" is mandatory (use [] if none), every property needs "description" and ONE "type" (or [type,"null"]) or "anyOf", arrays need "items", nested objects their own "required". "additionalProperties": false is auto-added. Strict-mode models (OpenAI Responses API) need every key in "required", optional ones nullable.',
+                'JSON Schema string for tool parameters (tool, http). Top level must be {"type":"object","properties":{...},"required":[...]}: "required" is mandatory (use [] if none), every property needs "description" and ONE "type" (or [type,"null"]) or "anyOf", arrays need "items", nested objects their own "required". Strict-mode models (OpenAI Responses API) need every key in "required", optional ones nullable.',
             },
             knowledgeStoreId: {
               type: "string",
