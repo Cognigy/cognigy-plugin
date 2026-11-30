@@ -93,6 +93,8 @@ Attribution is self-declared provenance, **not** a security control: service-api
 
 ## Flow-chart model — gotchas (hard-won)
 
+All platform behavior the plugin works around (hosts, IDs, tasks, AI Agents, packages, snapshots, endpoints, voice, logs, audit) is collected in `docs/PLATFORM-NOTES.md`. Add new findings there.
+
 Endpoints under `/v2.0/flows/{flowId}/chart`:
 
 - **Ordering is a `next` chain, not children.** Top-level nodes link `start → aiAgentJob → …` via `relations[].next`. `children` is only for nesting (tool branches, if/else, switch). The real root is a separate `start` node.
