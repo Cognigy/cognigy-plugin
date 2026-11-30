@@ -26,7 +26,8 @@
  *
  * A `type` array may hold one type plus "null" only (["string","null"]).
  * Multi-type arrays such as ["string","boolean","null"] are rejected: OpenAI
- * strict mode refuses them, so they are not portable across models.
+ * strict mode refuses them, so they are not portable across models. Repeated
+ * entries are removed silently (["string","string"] becomes ["string"]).
  */
 
 const ALLOWED_TYPES = new Set([
@@ -120,6 +121,11 @@ function validateSchema(
   // type may be a string or an array of strings (e.g. ["string","null"])
   const types: string[] = [];
   if (schema.type !== undefined) {
+    // JSON Schema requires unique entries in a "type" array, so a repeat such
+    // as ["string","string","null"] is dropped before the schema is stored.
+    if (Array.isArray(schema.type)) {
+      schema.type = [...new Set(schema.type)];
+    }
     const list = Array.isArray(schema.type) ? schema.type : [schema.type];
     if (Array.isArray(schema.type) && list.length === 0) {
       ctx.errors.push(
@@ -138,10 +144,15 @@ function validateSchema(
     // OpenAI strict mode only accepts a type array of one type plus "null"
     // (e.g. ["string","null"]); wider mixes like ["string","boolean","null"]
     // are rejected or handled inconsistently across providers.
-    const nonNull = [...new Set(types.filter((t) => t !== "null"))];
+    const nonNull = types.filter((t) => t !== "null");
     if (nonNull.length > 1) {
+      // Suggest "null" only when the caller asked for it: a model copies the
+      // example, and that would make a required parameter nullable.
+      const fix = types.includes("null")
+        ? `use ONE type plus "null" (e.g. ["${nonNull[0]}","null"])`
+        : `use ONE type (e.g. "${nonNull[0]}")`;
       ctx.errors.push(
-        `${path}: "type" mixes ${nonNull.length} types (${JSON.stringify(schema.type)}) — use ONE type, optionally plus "null" (e.g. ["${nonNull[0]}","null"]); strict-mode models (OpenAI Responses API, e.g. gpt-5.x) reject wider type arrays. If several types are truly needed, use "anyOf" with one single-typed schema per alternative`,
+        `${path}: "type" mixes ${nonNull.length} types (${JSON.stringify(schema.type)}) — ${fix}; strict-mode models (OpenAI Responses API, e.g. gpt-5.x) reject wider type arrays. If several types are truly needed, use "anyOf" with one single-typed schema per alternative`,
       );
     }
   }
