@@ -74,12 +74,14 @@ aiAgentId: "...",
 toolType: "knowledge",
 name: "Search FAQ",
 config: {
-knowledgeStoreId: "507f1f77bcf86cd799439011",
+knowledgeStoreId: "3f2b8c1e-5a7d-4e9b-9c0a-1d2e3f4a5b6c",
 toolId: "search_faq",
 description: "Search the FAQ knowledge base"
 }
 }
 ```
+
+`config.knowledgeStoreId` is the store's `referenceId` (a UUID, from `list_resources { resourceType: "knowledge_store" }` or `manage_knowledge create_store`), not its 24-char hex `id`. A hex id is saved without error, but the tool then retrieves nothing. `manage_knowledge` is the opposite: its `knowledgeStoreId` takes the hex `id`.
 
 ### send_email — Send emails
 
@@ -320,7 +322,7 @@ manage_flow_nodes {
   mode: "append",
   nodeType: "ifThenElse",
   label: "Has Error?",
-  config: { condition: "{{input.error}}" }
+  config: { condition: "!!input.error" }
 }
 ```
 
