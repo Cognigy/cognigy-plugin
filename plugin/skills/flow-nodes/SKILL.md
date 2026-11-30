@@ -406,7 +406,7 @@ Jump execution to another flow or a specific node.
 |-------|------|----------|-------------|
 | flowId | string | No | Target flow reference ID (for cross-flow jumps) |
 | nodeId | string | No | Target node ID within the flow |
-| executionMode | string | No | `execute` (default) or `goAndDontReturn` |
+| executionMode | string | No | `continue` (default): go to the target and keep executing with the current input. `wait`: go to the target and stop until the next user input. No other value is accepted. Neither returns to the calling Flow; that is the separate Execute Flow node. |
 
 ---
 
