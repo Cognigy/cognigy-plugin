@@ -1,3 +1,9 @@
+## [1.26.2](https://github.com/Cognigy/cognigy-plugin/compare/v1.26.1...v1.26.2) (2026-12-01)
+
+### Bug Fixes
+
+* **skills:** correct knowledge tool id and condition examples in tools-setup ([#94](https://github.com/Cognigy/cognigy-plugin/issues/94)) ([e4f4b14](https://github.com/Cognigy/cognigy-plugin/commit/e4f4b147963aebf08931a95c8bb1161dc54cd482))
+
 ## [1.26.1](https://github.com/Cognigy/cognigy-plugin/compare/v1.26.0...v1.26.1) (2026-11-30)
 
 ### Bug Fixes
