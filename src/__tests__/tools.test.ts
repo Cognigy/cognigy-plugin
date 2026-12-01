@@ -3870,6 +3870,120 @@ describe("ToolHandlers v2", () => {
       expect(api.patch).not.toHaveBeenCalled();
     });
 
+    it("accepts goTo executionMode continue/wait and rejects other values (#54)", async () => {
+      const create = (config: Record<string, unknown>) =>
+        h.handleToolCall("manage_flow_nodes", {
+          operation: "create",
+          flowId: ID.flow,
+          parentNodeId: ID.tool,
+          mode: "append",
+          nodeType: "goTo",
+          label: "Go To",
+          config: { flowId: "target-flow", nodeId: "target-node", ...config },
+        });
+
+      api.post.mockResolvedValueOnce({ _id: newNode, parentId: ID.tool });
+      await create({ executionMode: "wait" });
+      expect(api.post.mock.calls[0][1].config).toEqual({
+        flowNode: { flow: "target-flow", node: "target-node" },
+        executionMode: "wait",
+      });
+
+      // The values the skill used to document: stored verbatim by the API.
+      for (const executionMode of ["execute", "goAndDontReturn", "Wait"]) {
+        const bad = await create({ executionMode });
+        expect(bad.error).toMatch(
+          /executionMode must be one of continue, wait/,
+        );
+      }
+      expect(api.post).toHaveBeenCalledTimes(1);
+    });
+
+    it("checks the goTo `mode` alias like executionMode (#54)", async () => {
+      const create = (mode: string) =>
+        h.handleToolCall("manage_flow_nodes", {
+          operation: "create",
+          flowId: ID.flow,
+          parentNodeId: ID.tool,
+          mode: "append",
+          nodeType: "goTo",
+          label: "Go To",
+          config: { flowId: "target-flow", nodeId: "target-node", mode },
+        });
+
+      const bad = await create("goAndDontReturn");
+      expect(bad.error).toMatch(/mode must be one of continue, wait/);
+      expect(api.post).not.toHaveBeenCalled();
+
+      api.post.mockResolvedValueOnce({ _id: newNode, parentId: ID.tool });
+      await create("wait");
+      expect(api.post.mock.calls[0][1].config).toEqual({
+        flowNode: { flow: "target-flow", node: "target-node" },
+        executionMode: "wait",
+      });
+    });
+
+    it("rejects an invalid goTo executionMode on update (#54)", async () => {
+      api.get.mockResolvedValueOnce({
+        _id: newNode,
+        type: "goTo",
+        config: { executionMode: "continue" },
+      });
+      const result = await h.handleToolCall("manage_flow_nodes", {
+        operation: "update",
+        flowId: ID.flow,
+        nodeId: newNode,
+        config: { executionMode: "goAndDontReturn" },
+      });
+      expect(result.error).toMatch(
+        /executionMode must be one of continue, wait/,
+      );
+      expect(api.patch).not.toHaveBeenCalled();
+    });
+
+    it("renames the goTo `mode` alias when it is the only key updated (#54)", async () => {
+      const stored = {
+        flowNode: { flow: "target-flow", node: "target-node" },
+        executionMode: "continue",
+      };
+      api.get.mockResolvedValueOnce({
+        _id: newNode,
+        type: "goTo",
+        config: stored,
+      });
+      const result = await h.handleToolCall("manage_flow_nodes", {
+        operation: "update",
+        flowId: ID.flow,
+        nodeId: newNode,
+        config: { mode: "wait" },
+      });
+      expect(result.error).toBeUndefined();
+      expect(api.patch.mock.calls[0][1].config).toEqual({
+        ...stored,
+        executionMode: "wait",
+      });
+    });
+
+    it("renames the goTo `mode` alias next to a flowNode target (#54)", async () => {
+      api.post.mockResolvedValueOnce({ _id: newNode, parentId: ID.tool });
+      await h.handleToolCall("manage_flow_nodes", {
+        operation: "create",
+        flowId: ID.flow,
+        parentNodeId: ID.tool,
+        mode: "append",
+        nodeType: "goTo",
+        label: "Go To",
+        config: {
+          flowNode: { flow: "target-flow", node: "target-node" },
+          mode: "wait",
+        },
+      });
+      expect(api.post.mock.calls[0][1].config).toEqual({
+        flowNode: { flow: "target-flow", node: "target-node" },
+        executionMode: "wait",
+      });
+    });
+
     it("creates a wait node (Wait for Input) with no config", async () => {
       api.post.mockResolvedValueOnce({ _id: newNode, parentId: ID.tool });
       const result = await h.handleToolCall("manage_flow_nodes", {

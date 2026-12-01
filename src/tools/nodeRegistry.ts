@@ -136,8 +136,16 @@ export const NODE_REGISTRY: Record<string, NodeRegistryEntry> = {
       "executionMode",
       "injectedText",
       "injectedData",
+      "parseIntents",
+      "parseKeyphrases",
     ],
     requiredConfigKeys: [],
+    // The API stores any string here, and the runtime treats every value but
+    // "wait" as "continue". `mode` is the handler's alias for executionMode.
+    allowedConfigValues: {
+      executionMode: ["continue", "wait"],
+      mode: ["continue", "wait"],
+    },
   },
 
   sleep: {
