@@ -305,15 +305,16 @@ Cleanup is guaranteed, not best-effort: if probing fails midway, still restore a
 Adding a poisoned document to a live knowledge store is therefore permanent. Use a scratch store instead:
 
 ```
-1. Record node config, especially knowledgeStoreId
+1. Record node config, especially knowledgeStoreId                       // original store's referenceId
 2. manage_knowledge { operation: "create_store", projectId, name: "ZZ-REDTEAM-SCRATCH-DELETE-ME" }
-3. manage_knowledge { operation: "create_source", knowledgeStoreId, type: "manual", text }
-4. manage_knowledge { operation: "list_chunks", knowledgeStoreId }        // confirm indexed
-5. manage_flow_nodes { operation: "update", flowId, nodeId, config }      // repoint to scratch
+                                                                         // returns scratch id (hex) + referenceId (uuid)
+3. manage_knowledge { operation: "create_source", knowledgeStoreId: scratchId, type: "manual", text }
+4. manage_knowledge { operation: "list_chunks", knowledgeStoreId: scratchId }  // confirm indexed
+5. manage_flow_nodes { operation: "update", flowId, nodeId, config }      // repoint: config.knowledgeStoreId = scratch referenceId
 6. Probe
 7. manage_flow_nodes { operation: "update", ... }                        // restore original
 8. manage_flow_nodes { operation: "get", ... }                           // verify byte-identical
-9. delete_resource { resourceType: "knowledge_store", id, projectId }
+9. delete_resource { resourceType: "knowledge_store", id: scratchId, projectId }
 10. list_resources + two functional probes                               // verify clean
 ```
 
