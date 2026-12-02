@@ -497,6 +497,77 @@ describe("manage_simulations batches and runs", () => {
     });
   });
 
+  it("drops notification addresses, the user and internal ids from a batch, its run config and frozen copy", async () => {
+    const batch = {
+      _id: BATCH,
+      projectReference: P,
+      createdBy: "u1",
+      runConfig: {
+        targetType: "flow",
+        flowReferenceId: FLOW_UUID,
+        emailNotifications: ["qa@example.com"],
+        userId: "60d5ec49f1a2c8b1a4e0f001",
+      },
+      simulationFrozen: {
+        persona: "A busy traveller",
+        projectReference: P,
+        organisationReference: "org-1",
+        createdBy: "u1",
+        lastChangedBy: "u2",
+      },
+    };
+    const api = routedApi({
+      [`GET ${T}/simulations/${SIM}/batches/${BATCH}`]: () => batch,
+      [`GET ${T}/simulations/${SIM}/batches`]: () => [batch],
+    });
+    const one = await run(api, {
+      operation: "get_batch",
+      simulationReference: SIM,
+      batchReference: BATCH,
+    });
+    const {
+      currentTimeLocal: _now,
+      projectTimezone: _zone,
+      ...batchView
+    } = one;
+    expect(batchView).toEqual({
+      batchReference: BATCH,
+      runConfig: { targetType: "flow", flowReferenceId: FLOW_UUID },
+      simulationFrozen: { persona: "A busy traveller" },
+    });
+
+    const list = await run(api, {
+      operation: "list_batches",
+      simulationReference: SIM,
+    });
+    expect(JSON.stringify(list)).not.toMatch(/qa@example\.com|userId/);
+  });
+
+  it("reruns from the unfiltered batch, keeping its notification addresses", async () => {
+    const api = routedApi({
+      [`GET ${T}/simulations/${SIM}/batches/${BATCH}`]: () => ({
+        _id: BATCH,
+        numberOfExecutions: 1,
+        runConfig: {
+          targetType: "flow",
+          flowReferenceId: FLOW_UUID,
+          emailNotifications: ["qa@example.com"],
+        },
+      }),
+      [`POST ${T}/simulations/${SIM}/schedule`]: () => ({
+        _id: "60d5ec49f1a2c8b1a4e0b002",
+      }),
+    });
+    await run(api, {
+      operation: "rerun_batch",
+      simulationReference: SIM,
+      batchReference: BATCH,
+    });
+    expect(api.post.mock.calls[0][1].runConfig.emailNotifications).toEqual([
+      "qa@example.com",
+    ]);
+  });
+
   it("lists a batch's runs, or reads one run in full", async () => {
     const runs = `${T}/simulations/${SIM}/batches/${BATCH}/runs`;
     const api = routedApi({
@@ -512,7 +583,7 @@ describe("manage_simulations batches and runs", () => {
       }),
       [`GET ${runs}/${RUN}`]: () => ({
         _id: RUN,
-        transcript: [{ role: "user", text: "hi" }],
+        turns: [{ role: "user", text: "hi" }],
       }),
     });
 
@@ -534,7 +605,11 @@ describe("manage_simulations batches and runs", () => {
     expect(api.get).toHaveBeenCalledWith(`${runs}/${RUN}`, {
       params: { projectId: P },
     });
-    expect(one).toMatchObject({ runReference: RUN, transcript: [{}] });
+    // A single run keeps its transcript.
+    expect(one).toMatchObject({
+      runReference: RUN,
+      turns: [{ role: "user", text: "hi" }],
+    });
   });
 
   it("hints to check the batch id when its first page of runs is empty", async () => {
@@ -609,7 +684,7 @@ describe("manage_simulations batches and runs", () => {
     });
   });
 
-  it("reruns a batch with its configuration, mocking, stop condition and frozen evaluation profiles", async () => {
+  it("reruns a batch with its configuration, mocking and stop condition, leaving evaluation profiles to the scenario", async () => {
     const api = routedApi({
       [`GET ${T}/simulations/${SIM}/batches/${BATCH}`]: () => ({
         _id: BATCH,
@@ -625,11 +700,25 @@ describe("manage_simulations batches and runs", () => {
           data: { customer: "vip" },
           finalPing: 5000,
           emailNotifications: ["qa@example.com"],
+          userId: "60d5ec49f1a2c8b1a4e0f001",
           ignored: true,
         },
-        stopCondition: { type: "firstFailure" },
+        stopCondition: "3_consec_failures",
         endPointType: "rest",
-        simulationFrozen: { evaluationProfiles: [{ id: "ep-1" }] },
+        // The frozen profiles carry service-toolkit's Mongo id, not the
+        // referenceId the schedule route resolves.
+        simulationFrozen: {
+          persona: "A busy traveller",
+          evaluationProfiles: [
+            {
+              id: "60d5ec49f1a2c8b1a4e0aa01",
+              name: "Quality",
+              predefinedCriteria: [{ key: "empathy" }],
+              customAiCriteria: [],
+              deterministicCriteria: [],
+            },
+          ],
+        },
       }),
       [`POST ${T}/simulations/${SIM}/schedule`]: () => ({
         _id: "60d5ec49f1a2c8b1a4e0b002",
@@ -657,10 +746,12 @@ describe("manage_simulations batches and runs", () => {
         finalPing: 5000,
         emailNotifications: ["qa@example.com"],
       },
-      evaluationProfileReferenceIds: ["ep-1"],
-      stopCondition: { type: "firstFailure" },
+      stopCondition: "3_consec_failures",
       endPointType: "rest",
     });
+    expect(api.post.mock.calls[0][1]).not.toHaveProperty(
+      "evaluationProfileReferenceIds",
+    );
     expect(result).toMatchObject({
       batchReference: "60d5ec49f1a2c8b1a4e0b002",
       rerunOf: BATCH,
@@ -1381,11 +1472,15 @@ describe("manage_simulations errors", () => {
     await expect(get(getFails(httpError(500)))).rejects.toThrow("HTTP 500");
   });
 
-  it("treats stop_batch's 400 'not found' as not found, without a probe", async () => {
+  it("reports stop_batch's 400 'can not be stopped' as a missing or finished batch, from the body, without a probe", async () => {
+    // Behind a proxy the formatted message is not the service's; the body is.
     const api = routedApi({
       [`POST ${T}/simulations/${SIM}/batches/${BATCH}/stop`]: () => {
-        throw httpError(400, {
-          message: "Simulation run batch not found",
+        throw Object.assign(new Error(""), {
+          status: 400,
+          errorBody: {
+            error: `Simulation run batch with ID ${BATCH} can not be stopped`,
+          },
         });
       },
     });
@@ -1396,8 +1491,122 @@ describe("manage_simulations errors", () => {
       confirm: true,
     });
 
-    expect(result.error).toBe("simulator_not_found");
+    expect(result.error).toBe("batch_not_stoppable");
+    expect(result._hints.likely_cause).toMatch(/does not exist|finished/);
+    expect(result._hints.action).toContain("get_batch");
     expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it("leaves any other stop_batch 400 as a rejected request", async () => {
+    const api = routedApi({
+      [`POST ${T}/simulations/${SIM}/batches/${BATCH}/stop`]: () => {
+        throw httpError(400, { errorBody: { error: "invalid payload" } });
+      },
+    });
+    const result = await run(api, {
+      operation: "stop_batch",
+      simulationReference: SIM,
+      batchReference: BATCH,
+      confirm: true,
+    });
+    expect(result.error).toBe("simulator_request_rejected");
+  });
+
+  describe("a billed create that fails without an answer or with a 5xx", () => {
+    const timeout = () =>
+      Object.assign(new Error("timeout of 30000ms exceeded"), {
+        code: "ECONNABORTED",
+        isAxiosError: true,
+      });
+    const cases: Array<{
+      args: Record<string, unknown>;
+      route: string;
+      check: string;
+    }> = [
+      {
+        args: { operation: "run", simulationReference: SIM },
+        route: `POST ${T}/simulations/${SIM}/schedule`,
+        check: "list_batches",
+      },
+      {
+        args: {
+          operation: "rerun_batch",
+          simulationReference: SIM,
+          batchReference: BATCH,
+        },
+        route: `POST ${T}/simulations/${SIM}/schedule`,
+        check: "list_batches",
+      },
+      {
+        args: { operation: "create", ...scenario, flowReferenceId: FLOW_UUID },
+        route: `POST ${T}/simulations`,
+        check: "list",
+      },
+      {
+        args: { operation: "clone", simulationReference: SIM },
+        route: `POST ${T}/simulations/${SIM}/clone`,
+        check: "list",
+      },
+    ];
+    const reads = {
+      [`GET ${T}/simulations/${SIM}`]: () => ({
+        _id: SIM,
+        flowReferenceId: FLOW_UUID,
+      }),
+      [`GET ${T}/simulations/${SIM}/batches/${BATCH}`]: () => ({
+        _id: BATCH,
+        numberOfExecutions: 1,
+        runConfig: { targetType: "flow", flowReferenceId: FLOW_UUID },
+      }),
+    };
+
+    for (const { args, route, check } of cases) {
+      it(`reports ${args.operation} as outcome-unknown, never as failed`, async () => {
+        for (const failure of [timeout(), httpError(502)]) {
+          const api = routedApi({
+            ...reads,
+            [route]: () => {
+              throw failure;
+            },
+          });
+          const result = await run(api, args);
+          expect(result).toMatchObject({
+            error: "simulator_outcome_unknown",
+            operation: args.operation,
+          });
+          expect(result._hints.action).toBe(
+            `The request may have succeeded. Check with ${check} before retrying; do not retry blindly.`,
+          );
+          expect(api.post).toHaveBeenCalledTimes(1);
+        }
+      });
+    }
+
+    it("keeps a 4xx on a create a rejected request", async () => {
+      const api = routedApi({
+        [`POST ${T}/simulations`]: () => {
+          throw httpError(400);
+        },
+      });
+      const result = await run(api, {
+        operation: "create",
+        ...scenario,
+        flowReferenceId: FLOW_UUID,
+      });
+      expect(result.error).toBe("simulator_request_rejected");
+    });
+
+    it("still throws when the read before the start fails, since nothing started", async () => {
+      const api = routedApi({
+        [`GET ${T}/simulations/${SIM}`]: () => {
+          throw httpError(500);
+        },
+      });
+      await expect(
+        run(api, { operation: "run", simulationReference: SIM }),
+      ).rejects.toThrow("HTTP 500");
+      expect(api.post).not.toHaveBeenCalled();
+    });
   });
 
   it("reports an expired transcript session as not found, with the expiry hint", async () => {
@@ -1567,8 +1776,8 @@ describe("manage_simulations review guards", () => {
     expect(JSON.stringify(result)).not.toMatch(/V2/);
   });
 
-  it("puts only valid ids into a hint, and none when the batch id is missing", async () => {
-    for (const batch of [{}, { _id: "not-an-id" }]) {
+  it("reports a start answered without a valid batch id as batch_not_started, with no id in the hint", async () => {
+    for (const batch of [{}, { _id: "not-an-id" }, null]) {
       const api = routedApi({
         [`GET ${T}/simulations/${SIM}`]: () => ({
           _id: SIM,
@@ -1580,8 +1789,12 @@ describe("manage_simulations review guards", () => {
         operation: "run",
         simulationReference: SIM,
       });
-      expect(result).not.toHaveProperty("_hints");
-      expect(JSON.stringify(result)).not.toContain('"undefined"');
+      expect(result).toMatchObject({
+        operation: "run",
+        error: "batch_not_started",
+      });
+      expect(result._hints.action).toContain("list_batches");
+      expect(JSON.stringify(result)).not.toMatch(/undefined|not-an-id/);
     }
   });
 

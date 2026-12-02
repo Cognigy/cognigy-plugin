@@ -1,5 +1,5 @@
 import { describe, it, expect, afterAll } from "@jest/globals";
-import { execFileSync } from "child_process";
+import { execFileSync, spawnSync } from "child_process";
 import {
   chmodSync,
   mkdirSync,
@@ -9,9 +9,11 @@ import {
   writeFileSync,
 } from "fs";
 import { homedir, tmpdir } from "os";
-import { join, relative } from "path";
+import { dirname, join, relative } from "path";
+import { fileURLToPath, pathToFileURL } from "url";
 import { expandHome, resolveLocalInputFile } from "../utils/localInputFile.js";
 
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const dir = mkdtempSync(join(tmpdir(), "local-input-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -116,17 +118,38 @@ describe("resolveLocalInputFile", () => {
     );
   });
 
-  // Opening a FIFO blocks until a writer appears; the open is synchronous, so
-  // reaching it would hang this test (and the server) instead of failing.
+  // Opening a FIFO blocks until a writer appears, and the open is synchronous.
+  // It runs in a child (through tsx, as serverLifecycle.test.ts does) with a
+  // timeout, so a regression fails here instead of hanging the test run.
   (process.platform === "win32" ? it.skip : it)(
     "rejects a named pipe before opening it",
     () => {
       const fifo = join(dir, "pipe.csv");
       execFileSync("mkfifo", [fifo]);
-      expect(() => resolveLocalInputFile(fifo, CSV)).toThrow(
-        "pipe.csv is not a regular file.",
+      const moduleUrl = pathToFileURL(
+        join(REPO_ROOT, "src", "utils", "localInputFile.ts"),
+      ).href;
+      const script = [
+        `import { resolveLocalInputFile } from ${JSON.stringify(moduleUrl)};`,
+        "try {",
+        `  resolveLocalInputFile(${JSON.stringify(fifo)}, ${JSON.stringify(CSV)});`,
+        '  console.log("resolved");',
+        "} catch (error) {",
+        "  console.log(error.message);",
+        "}",
+      ].join("\n");
+      const child = spawnSync(
+        process.execPath,
+        ["--import", "tsx", "--input-type=module", "--eval", script],
+        { cwd: REPO_ROOT, encoding: "utf8", timeout: 5000 },
       );
+
+      expect(child.error).toBeUndefined();
+      expect(child.signal).toBeNull();
+      expect(child.status).toBe(0);
+      expect(child.stdout.trim()).toBe("pipe.csv is not a regular file.");
     },
+    10_000,
   );
 
   it("names only the file and the error code when a parent directory loops", () => {

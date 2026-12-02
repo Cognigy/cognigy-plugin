@@ -61,6 +61,17 @@ export const SIMULATOR_ENDPOINTS = {
 type Endpoint = keyof typeof SIMULATOR_ENDPOINTS;
 
 /**
+ * Creates that start billed work or add a resource. When one fails without an
+ * answer (timeout, dropped connection) or with a 5xx, the service may still
+ * have done it, so the failure is reported as outcome-unknown, not retried.
+ */
+const OUTCOME_UNKNOWN_ENDPOINTS = new Set<Endpoint>([
+  "startBatch",
+  "createSimulation",
+  "cloneSimulation",
+]);
+
+/**
  * Persona and transcript generation are LLM calls the service gives 55-60 s
  * per attempt; the client's 30 s default would abandon them mid-generation.
  */
@@ -166,8 +177,22 @@ async function call(
     case "PATCH":
       return sim.api.patch(url, req.body, config);
     default:
-      return sim.api.post(url, req.body, config);
+      try {
+        return await sim.api.post(url, req.body, config);
+      } catch (error: any) {
+        if (OUTCOME_UNKNOWN_ENDPOINTS.has(endpoint) && outcomeUnknown(error)) {
+          error.outcomeUnknown = true;
+        }
+        throw error;
+      }
   }
+}
+
+/** No answer at all (an axios error without a status), or a 5xx. */
+function outcomeUnknown(error: any): boolean {
+  const status = error?.status ?? error?.response?.status;
+  if (typeof status === "number") return status >= 500;
+  return error?.isAxiosError === true || typeof error?.code === "string";
 }
 
 /** Lists come as `{ data, pagination }` or, on some routes, a bare array. */
@@ -223,15 +248,31 @@ function noTargetResult(operation: string, simulation: any, ref: string) {
   );
 }
 
-/** The poll hint, only when both ids are real; never an "undefined" in it. */
-function withBatchStartedHint<T extends object>(
+/**
+ * The poll hint, only when both ids are real; never an "undefined" in it. An
+ * answer without a batch id is no proof a batch started, so it is an error.
+ */
+function batchStartedResult<T extends { operation: string }>(
   result: T,
   simulationReference: string,
   batchReference: unknown,
-): T {
+) {
   const batch = hintId(batchReference);
   const simulation = hintId(simulationReference);
-  if (!batch || !simulation) return result;
+  if (!batch) {
+    return withHints(
+      {
+        operation: result.operation,
+        error: "batch_not_started",
+        message: "The Simulator answered without a batch id.",
+      },
+      {
+        action:
+          "Check with list_batches whether a batch started before running again; do not retry blindly.",
+      },
+    );
+  }
+  if (!simulation) return result;
   return withHints(result, {
     action: `Poll manage_simulations { operation: "get_batch", simulationReference: "${simulation}", batchReference: "${batch}" } until status is COMPLETED, FAILED or STOPPED, then use get_runs for runs that did not pass.`,
   });
@@ -303,7 +344,7 @@ async function runSimulation(
     }),
   });
   const batchReference = batch?._id ?? batch?.id;
-  return withBatchStartedHint(
+  return batchStartedResult(
     {
       operation: "run",
       simulationReference: data.simulationReference,
@@ -342,10 +383,6 @@ async function rerunBatch(
     );
   }
   const runConfig = original.runConfig;
-  const frozenProfiles = (
-    original.simulationFrozen?.evaluationProfiles as
-      Array<{ id: string }> | undefined
-  )?.map((profile) => profile.id);
 
   const batch = await call(sim, "startBatch", {
     path: { simulationReference: data.simulationReference },
@@ -367,15 +404,16 @@ async function rerunBatch(
         finalPing: runConfig.finalPing,
         emailNotifications: runConfig.emailNotifications,
       }),
-      evaluationProfileReferenceIds: frozenProfiles?.length
-        ? frozenProfiles
-        : undefined,
+      // No evaluationProfileReferenceIds: the service resolves them as profile
+      // referenceIds, and a batch stores only the frozen profiles' Mongo ids,
+      // never the referenceIds it was started with. Left out, the scenario's
+      // own profiles apply; a wrong id would be skipped silently and override them.
       stopCondition: original.stopCondition,
       endPointType: original.endPointType,
     }),
   });
   const batchReference = batch?._id ?? batch?.id;
-  return withBatchStartedHint(
+  return batchStartedResult(
     {
       operation: "rerun_batch",
       simulationReference: data.simulationReference,
@@ -482,12 +520,12 @@ async function upsertSchedule(
     enableSchedule: data.enableSchedule,
   });
 
-  // One schedule per simulation: the service reads it with findOne, so a
-  // second create would be a duplicate trigger nobody can see. Concurrent
-  // creates can still race; the fix is a unique index in service-testing
-  // (CGY-52130). It is always
-  // looked up from the simulation: the service updates a schedule by its id
-  // and project alone, so a passed-in id could change another simulation's.
+  // One schedule per simulation: update the existing one, create only when
+  // there is none. The service already rejects a second create ("A scheduler
+  // already exists"); only concurrent creates can race past that check
+  // (CGY-52130). It is always looked up from the simulation: the service
+  // updates a schedule by its id and project alone, so a passed-in id could
+  // change another simulation's.
   const current = await call(sim, "listSchedules", { path, query });
   const existing = Array.isArray(current?.scheduler)
     ? current.scheduler[0]
@@ -913,13 +951,18 @@ function isServiceError(body: any): boolean {
   );
 }
 
-/** stop_batch answers every failure, a missing batch included, with a 400. */
-function isNotFound(operation: string, error: any): boolean {
-  if (error.status === 404) return true;
+/**
+ * stop_batch answers a missing batch and one that is not IN_PROGRESS alike:
+ * 400 `{ error: "Simulation run batch with ID … can not be stopped" }`. Read
+ * from the body, since behind a proxy the formatted message is not the service's.
+ */
+function isNotStoppable(operation: string, error: any): boolean {
+  const text = error.errorBody?.error;
   return (
     operation === "stop_batch" &&
     error.status === 400 &&
-    /not found/i.test(String(error.message))
+    typeof text === "string" &&
+    /can ?not be stopped/i.test(text)
   );
 }
 
@@ -977,9 +1020,15 @@ async function errorResult(
         "Tell the user, and offer to draft the scenario with persona_options and generate_persona instead.",
     });
   }
-  if (isNotFound(operation, error)) {
-    const answeredByService =
-      error.status !== 404 || transcript || (await simulatorReachable(sim));
+  if (isNotStoppable(operation, error)) {
+    return result("batch_not_stoppable", {
+      likely_cause: "The batch does not exist or has already finished.",
+      action:
+        "Check its status with get_batch; a finished batch needs no stop.",
+    });
+  }
+  if (error.status === 404) {
+    const answeredByService = transcript || (await simulatorReachable(sim));
     if (!answeredByService) {
       return result("simulator_unavailable", {
         likely_cause: "This environment does not run the Cognigy Simulator.",
@@ -1025,6 +1074,23 @@ export async function manageSimulations(
         {
           action:
             "The Simulator did not answer within 2 minutes. Tell the user, and retry at most once.",
+        },
+      );
+    }
+    if (error?.outcomeUnknown) {
+      const check =
+        data.operation === "create" || data.operation === "clone"
+          ? "list"
+          : "list_batches";
+      return withHints(
+        compact({
+          error: "simulator_outcome_unknown",
+          operation: data.operation,
+          status: error.status ?? error.response?.status,
+          message: error.message,
+        }),
+        {
+          action: `The request may have succeeded. Check with ${check} before retrying; do not retry blindly.`,
         },
       );
     }

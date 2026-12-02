@@ -47,7 +47,9 @@ function simulatorRecord(r: any, referenceKey: string, drop: string[]): any {
   for (const key of [...SIMULATOR_INTERNAL_FIELDS, ...drop]) delete out[key];
   renameAgentTarget(out);
   if (out.simulationFrozen && typeof out.simulationFrozen === "object") {
-    out.simulationFrozen = renameAgentTarget({ ...out.simulationFrozen });
+    const frozen = { ...out.simulationFrozen };
+    for (const key of SIMULATOR_INTERNAL_FIELDS) delete frozen[key];
+    out.simulationFrozen = renameAgentTarget(frozen);
   }
   const reference = r._id ?? r.id;
   if (reference === undefined) return out;
@@ -242,8 +244,21 @@ export const RESOURCE_FILTERS: Record<string, (raw: any) => any> = {
     lastChanged: r.lastChanged,
   }),
   // simulationReference is kept: a project-wide batch list is the only place a
-  // batch's scenario can be read from, and get_batch needs it.
-  simulation_batch: (r) => simulatorRecord(r, "batchReference", []),
+  // batch's scenario can be read from, and get_batch needs it. The run config's
+  // notification addresses and starting user are personal data the model has
+  // no use for (rerun_batch reads the unfiltered batch).
+  simulation_batch: (r) => {
+    const out = simulatorRecord(r, "batchReference", []);
+    if (out.runConfig && typeof out.runConfig === "object") {
+      const {
+        emailNotifications: _emails,
+        userId: _userId,
+        ...runConfig
+      } = out.runConfig;
+      out.runConfig = runConfig;
+    }
+    return out;
+  },
   simulation_run: (r) => simulatorRecord(r, "runReference", []),
   // A schedule is addressed by its simulation (one each), so no operation takes
   // its id. emailNotifications holds addresses the model has no use for.

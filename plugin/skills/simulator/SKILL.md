@@ -45,9 +45,9 @@ The Simulator tests an agent with automated conversations. Everything here goes 
    `get_runs { ..., runReference }` for one run's transcript and per-criterion results.
 4. Summarize: success rate, which criteria failed, and what the transcript shows went wrong.
 
-`rerun_batch` replays a batch's target, snapshot, locale, LLM, mocking, evaluation profiles,
-run count and stop condition as a new batch. Use it for "run that again". A fresh `run`
-uses the scenario's current settings instead. Multivariate batches cannot be rerun.
+`rerun_batch` replays a batch's target, snapshot, locale, LLM, mocking, run count and stop
+condition as a new batch. Evaluation profiles come from the scenario as it is now. Use it for
+"run that again". A fresh `run` uses the scenario's current settings instead. Multivariate batches cannot be rerun.
 
 `list_batches` without `simulationReference` lists every batch in the project.
 
@@ -66,9 +66,9 @@ mission and success criteria with the user (or use `import_transcript`), then
    draft (`name`, `personaName`, `persona`, `mission`, `successCriteria`) and
    `fieldToRegenerate`; add `successCriteriaIndex` for one criterion.
 5. `create { name, persona, personaName, mission, successCriteria, flowReferenceId }` (or
-   `agentReferenceId` for an AI Agent). Pass `flowId` too, so persona operations keep working.
+   `agentReferenceId` for an AI Agent). Pass `flowId` too, as the Simulator UI stores it.
 
-Persona operations are LLM calls and can take up to a minute. Say so before you start.
+Persona operations are LLM calls and can take up to two minutes. Say so before you start.
 
 `language` takes the language's English name: translate the user's word for it first
 ("Español" becomes "Spanish", "Deutsch" becomes "German").
@@ -117,10 +117,5 @@ convert a time yourself or name a timezone the result does not contain. If a res
 
 ## Before you change things
 
-- `delete` is permanent and also removes the simulation's batches, runs and schedules.
-  Without `confirm` it only returns a preflight: show it, and retry with `confirm: true`
-  only after the user agrees.
-- `stop_batch` ends the remaining runs of a batch. Like `delete`, it returns a preflight
-  without `confirm`: retry with `confirm: true` only after the user agrees.
 - Locale selection is not supported: the scenario's own locale or the project's primary one
   is used. If the user asks for a locale, say so.

@@ -118,7 +118,7 @@ describe("CognigyApiClient retries", () => {
     expect(hits).toHaveLength(4);
   }, 15_000);
 
-  it("starts a Simulator batch once, even when the gateway answers 502", async () => {
+  it("starts a Simulator batch once, even when the gateway answers 502, and reports the outcome as unknown", async () => {
     hits.length = 0;
     const client = new CognigyApiClient({ baseUrl: base, apiKey: "k" });
     const handlers = new ToolHandlers(client, "", "", "", base);
@@ -128,7 +128,10 @@ describe("CognigyApiClient retries", () => {
         projectId: PROJECT,
         simulationReference: SIM,
       }),
-    ).rejects.toMatchObject({ status: 502 });
+    ).resolves.toMatchObject({
+      error: "simulator_outcome_unknown",
+      status: 502,
+    });
     expect(hits.filter((hit) => hit.startsWith("POST"))).toEqual([
       `POST /testing/simulations/${SIM}/schedule`,
     ]);
