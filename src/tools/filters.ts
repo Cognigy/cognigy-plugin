@@ -38,7 +38,9 @@ function renameAgentTarget(record: any): any {
 
 /**
  * A Simulator document with its `_id` renamed to the reference the next call
- * takes. `_id` is dropped only when there is one to rename, so nothing is lost.
+ * takes. The service also sends the same value as `id`; both go, so each id
+ * has one name. They are dropped only when there is one to rename, so nothing
+ * is lost.
  */
 function simulatorRecord(r: any, referenceKey: string, drop: string[]): any {
   const out: any = { ...r };
@@ -47,9 +49,11 @@ function simulatorRecord(r: any, referenceKey: string, drop: string[]): any {
   if (out.simulationFrozen && typeof out.simulationFrozen === "object") {
     out.simulationFrozen = renameAgentTarget({ ...out.simulationFrozen });
   }
-  if (r._id === undefined) return out;
+  const reference = r._id ?? r.id;
+  if (reference === undefined) return out;
   delete out._id;
-  return { [referenceKey]: r._id, ...out };
+  delete out.id;
+  return { [referenceKey]: reference, ...out };
 }
 
 export const RESOURCE_FILTERS: Record<string, (raw: any) => any> = {
@@ -241,6 +245,19 @@ export const RESOURCE_FILTERS: Record<string, (raw: any) => any> = {
   // batch's scenario can be read from, and get_batch needs it.
   simulation_batch: (r) => simulatorRecord(r, "batchReference", []),
   simulation_run: (r) => simulatorRecord(r, "runReference", []),
+  // A schedule is addressed by its simulation (one each), so no operation takes
+  // its id. emailNotifications holds addresses the model has no use for.
+  simulation_schedule: (r) => {
+    const out: any = { ...r };
+    for (const key of [
+      ...SIMULATOR_INTERNAL_FIELDS,
+      "emailNotifications",
+      "_id",
+      "id",
+    ])
+      delete out[key];
+    return out;
+  },
   // Project log entry. meta.text is the user's message or the agent's output,
   // so it stays out of this view; get_resource returns the rest of meta.
   // `type` moves into `metadata` on the v2 log model.

@@ -66,6 +66,14 @@ type Endpoint = keyof typeof SIMULATOR_ENDPOINTS;
  */
 export const SIMULATOR_LLM_TIMEOUT_MS = 120_000;
 
+/** The operations that wait on an LLM generation in the Simulator. */
+const LLM_OPERATIONS = new Set([
+  "persona_options",
+  "generate_persona",
+  "regenerate_persona_field",
+  "import_transcript",
+]);
+
 /** service-testing's transcript upload limit (SIMULATOR_TRANSCRIPT_FILE_MAX_SIZE default). */
 export const TRANSCRIPT_MAX_BYTES = 10 * 1024 * 1024;
 
@@ -142,12 +150,13 @@ async function call(
 ): Promise<any> {
   const method = SIMULATOR_ENDPOINTS[endpoint].split(" ")[0];
   const url = simulatorUrl(sim.base, endpoint, req.path);
-  // Only reads are retried: a retried write can repeat what the server already
-  // did (a second billed batch, a second LLM generation).
+  // POSTs are not retried: a retried one can repeat what the server already
+  // did (a second billed batch, a second LLM generation). PATCH and DELETE
+  // are idempotent, so they keep the client's 5xx retry.
   const config = compact({
     params: req.query,
     timeout: req.timeout,
-    noRetry: method === "GET" ? undefined : true,
+    noRetry: method === "POST" ? true : undefined,
   });
   switch (method) {
     case "GET":
@@ -351,6 +360,12 @@ async function rerunBatch(
         entrypoint: runConfig.entrypoint,
         localeReferenceId: runConfig.localeReferenceId,
         largeLanguageModelReferenceId: runConfig.largeLanguageModelReferenceId,
+        // The service defaults enableMocking to false, so a mocked batch
+        // dropped here would rerun against the real integrations.
+        enableMocking: runConfig.enableMocking,
+        data: runConfig.data,
+        finalPing: runConfig.finalPing,
+        emailNotifications: runConfig.emailNotifications,
       }),
       evaluationProfileReferenceIds: frozenProfiles?.length
         ? frozenProfiles
@@ -422,10 +437,35 @@ async function getRuns(
       skip: data.skip,
     }),
   });
-  return localizeTimes(sim.api, sim.projectId, {
-    runs: listItems(body).map((r) => filterResponse("simulation_run", r)),
-    pagination: body?.pagination,
+  // Each run carries its whole transcript (`turns`); the list keeps outcomes
+  // and metrics, and runReference reads one run in full.
+  const runs = listItems(body).map((r) => {
+    const { turns: _turns, ...rest } = filterResponse("simulation_run", r);
+    return rest;
   });
+  const result = (await localizeTimes(sim.api, sim.projectId, {
+    runs,
+    pagination: body?.pagination,
+  })) as object;
+  // The service lists no runs, not a not-found, for a batch that does not exist.
+  if (runs.length === 0 && !data.skip) {
+    return withHints(result, {
+      action: `No runs: check the batch id with manage_simulations { operation: "get_batch", simulationReference: "${data.simulationReference}", batchReference: "${data.batchReference}" }; a wrong or stale id also lists no runs.`,
+    });
+  }
+  return result;
+}
+
+/** Schedule results come as `{ scheduler }`, an object, a list or null. */
+function scheduleResult(body: any): any {
+  const scheduler = body?.scheduler;
+  if (!scheduler || typeof scheduler !== "object") return body;
+  return {
+    ...body,
+    scheduler: Array.isArray(scheduler)
+      ? scheduler.map((s) => filterResponse("simulation_schedule", s))
+      : filterResponse("simulation_schedule", scheduler),
+  };
 }
 
 async function upsertSchedule(
@@ -443,15 +483,16 @@ async function upsertSchedule(
   });
 
   // One schedule per simulation: the service reads it with findOne, so a
-  // second create would be a duplicate trigger nobody can see.
-  let scheduleReference: string | undefined = data.scheduleReference;
-  if (!scheduleReference) {
-    const current = await call(sim, "listSchedules", { path, query });
-    const existing = Array.isArray(current?.scheduler)
-      ? current.scheduler[0]
-      : current?.scheduler;
-    scheduleReference = existing?._id ?? existing?.id;
-  }
+  // second create would be a duplicate trigger nobody can see. Concurrent
+  // creates can still race; the fix is a unique index in service-testing
+  // (CGY-52130). It is always
+  // looked up from the simulation: the service updates a schedule by its id
+  // and project alone, so a passed-in id could change another simulation's.
+  const current = await call(sim, "listSchedules", { path, query });
+  const existing = Array.isArray(current?.scheduler)
+    ? current.scheduler[0]
+    : current?.scheduler;
+  const scheduleReference: string | undefined = existing?._id ?? existing?.id;
 
   if (scheduleReference) {
     if (Object.keys(fields).length === 0) {
@@ -464,7 +505,7 @@ async function upsertSchedule(
       query,
       body: fields,
     });
-    return localizeTimes(sim.api, sim.projectId, updated);
+    return localizeTimes(sim.api, sim.projectId, scheduleResult(updated));
   }
 
   const missing = ["name", "frequency", "time"].filter(
@@ -487,7 +528,7 @@ async function upsertSchedule(
     query,
     body: { ...fields, runConfig: { ...target, entrypoint: sim.projectId } },
   });
-  return localizeTimes(sim.api, sim.projectId, created);
+  return localizeTimes(sim.api, sim.projectId, scheduleResult(created));
 }
 
 async function dashboard(
@@ -516,18 +557,25 @@ const CREATE_CRITERION_TYPES: Record<string, "text" | "goalCompleted"> = {
   goal_completed: "goalCompleted",
 };
 
+/** Draft fields the service names differently from create. */
+const DRAFT_TO_CREATE_FIELDS: Record<string, string> = {
+  simulationName: "name",
+  personaDescription: "persona",
+};
+
 /**
  * Drafts (generate_persona, regenerate_persona_field, import_transcript) come
- * back with criterion types like "TEXT", while create accepts only "text" and
+ * back with `simulationName`, `personaDescription` and criterion types like
+ * "TEXT", while create takes `name`, `persona` and only "text" and
  * "goalCompleted". Rewrite them so a draft can be passed to create verbatim.
  */
-export function withCreateCriterionTypes<T>(value: T): T {
+export function asCreateDrafts<T>(value: T): T {
   if (Array.isArray(value))
-    return value.map((item) => withCreateCriterionTypes(item)) as T;
+    return value.map((item) => asCreateDrafts(item)) as T;
   if (!value || typeof value !== "object") return value;
   const out: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value)) {
-    out[key] =
+    out[DRAFT_TO_CREATE_FIELDS[key] ?? key] =
       key === "successCriteria" && Array.isArray(child)
         ? child.map((criterion) => {
             const type =
@@ -541,7 +589,7 @@ export function withCreateCriterionTypes<T>(value: T): T {
                 : undefined;
             return type ? { ...criterion, type } : criterion;
           })
-        : withCreateCriterionTypes(child);
+        : asCreateDrafts(child);
   }
   return out as T;
 }
@@ -574,8 +622,9 @@ async function importTranscript(
     body: compact({
       projectReference: sim.projectId,
       requestId,
-      // The endpoint reads `flowReference`, and rejects a missing count.
-      flowReference: data.flowReferenceId,
+      // The endpoint reads `flowReference` (the Flow's 24-hex _id, as the
+      // persona operations take it), and rejects a missing count.
+      flowReference: data.flowId,
       numberOfSuccessCriteria:
         data.numberOfSuccessCriteria ?? DEFAULT_TRANSCRIPT_CRITERIA,
       language: data.language,
@@ -583,7 +632,7 @@ async function importTranscript(
     timeout: SIMULATOR_LLM_TIMEOUT_MS,
   });
   return withHints(
-    withCreateCriterionTypes({
+    asCreateDrafts({
       operation: "import_transcript",
       fileName: file.name,
       ...generated,
@@ -647,6 +696,31 @@ async function deletePreflight(sim: Simulator, simulationReference: string) {
     },
     {
       action: `Deleting ${quoteName(simulation?.name ?? simulationReference)} also removes all its batches, runs and schedules permanently; ask the user and retry with confirm: true.`,
+    },
+  );
+}
+
+async function stopPreflight(
+  sim: Simulator,
+  data: Extract<ManageSimulationsInput, { operation: "stop_batch" }>,
+) {
+  const batch = await call(sim, "getBatch", {
+    path: {
+      simulationReference: data.simulationReference,
+      simulationRunBatchReference: data.batchReference,
+    },
+    query: { projectId: sim.projectId },
+  });
+  return withHints(
+    {
+      operation: "stop_batch",
+      batchReference: data.batchReference,
+      name: batch?.name,
+      status: batch?.status,
+      stopped: false,
+    },
+    {
+      action: `Stopping ${quoteName(batch?.name ?? data.batchReference)} ends its remaining runs; they cannot be resumed. Ask the user and retry with confirm: true.`,
     },
   );
 }
@@ -737,6 +811,7 @@ async function runOperation(
     case "get_runs":
       return getRuns(sim, data);
     case "stop_batch":
+      if (!data.confirm) return stopPreflight(sim, data);
       await call(sim, "stopBatch", {
         path: {
           simulationReference: data.simulationReference,
@@ -756,7 +831,7 @@ async function runOperation(
         path: { simulationReference: data.simulationReference },
         query,
       });
-      return localizeTimes(sim.api, sim.projectId, schedules);
+      return localizeTimes(sim.api, sim.projectId, scheduleResult(schedules));
     }
     case "upsert_schedule":
       return upsertSchedule(sim, data);
@@ -774,7 +849,7 @@ async function runOperation(
         timeout: SIMULATOR_LLM_TIMEOUT_MS,
       });
     case "generate_persona":
-      return withCreateCriterionTypes(
+      return asCreateDrafts(
         await call(sim, "generatePersona", {
           body: compact({
             projectReference: sim.projectId,
@@ -789,7 +864,7 @@ async function runOperation(
         }),
       );
     case "regenerate_persona_field":
-      return withCreateCriterionTypes(
+      return asCreateDrafts(
         await call(sim, "regeneratePersonaField", {
           body: compact({
             projectReference: sim.projectId,
@@ -938,6 +1013,21 @@ export async function manageSimulations(
   try {
     return await runOperation(sim, data);
   } catch (error: any) {
+    // A timed-out generation may still finish (and bill) on the service, and
+    // an immediate retry doubles the wait, so it gets a result, not a throw.
+    if (error?.code === "ECONNABORTED" && LLM_OPERATIONS.has(data.operation)) {
+      return withHints(
+        {
+          error: "simulator_generation_timeout",
+          operation: data.operation,
+          message: error.message,
+        },
+        {
+          action:
+            "The Simulator did not answer within 2 minutes. Tell the user, and retry at most once.",
+        },
+      );
+    }
     const status = error?.status;
     if (typeof status !== "number" || status < 400 || status >= 500) {
       throw error;

@@ -109,6 +109,13 @@ describe("manage_simulations schema", () => {
     expect(
       parse({ operation: "persona_options", flowId: FLOW_UUID }).success,
     ).toBe(false);
+    expect(
+      parse({
+        operation: "import_transcript",
+        filePath: "/tmp/chat.csv",
+        flowId: FLOW_UUID,
+      }).success,
+    ).toBe(false);
   });
 
   it("rejects out-of-range and malformed values", () => {
@@ -278,7 +285,7 @@ describe("manage_simulations simulations", () => {
     expect(api.patch).toHaveBeenCalledWith(
       `${T}/simulations/${SIM}`,
       { mission: "New mission" },
-      { params: { projectId: P }, noRetry: true },
+      { params: { projectId: P } },
     );
   });
 
@@ -316,7 +323,6 @@ describe("manage_simulations simulations", () => {
 
     expect(api.delete).toHaveBeenCalledWith(`${T}/simulations/${SIM}`, {
       params: { projectId: P },
-      noRetry: true,
     });
     expect(result).toEqual({
       operation: "delete",
@@ -494,7 +500,16 @@ describe("manage_simulations batches and runs", () => {
   it("lists a batch's runs, or reads one run in full", async () => {
     const runs = `${T}/simulations/${SIM}/batches/${BATCH}/runs`;
     const api = routedApi({
-      [`GET ${runs}`]: () => ({ data: [{ _id: RUN, status: "FAILED" }] }),
+      [`GET ${runs}`]: () => ({
+        data: [
+          {
+            _id: RUN,
+            id: RUN,
+            status: "FAILED",
+            turns: [{ role: "user", text: "hi" }],
+          },
+        ],
+      }),
       [`GET ${runs}/${RUN}`]: () => ({
         _id: RUN,
         transcript: [{ role: "user", text: "hi" }],
@@ -506,7 +521,9 @@ describe("manage_simulations batches and runs", () => {
       simulationReference: SIM,
       batchReference: BATCH,
     });
+    // The list leaves each run's transcript out; one run reads it in full.
     expect(list.runs).toEqual([{ runReference: RUN, status: "FAILED" }]);
+    expect(list).not.toHaveProperty("_hints");
 
     const one = await run(api, {
       operation: "get_runs",
@@ -520,7 +537,56 @@ describe("manage_simulations batches and runs", () => {
     expect(one).toMatchObject({ runReference: RUN, transcript: [{}] });
   });
 
-  it("stops a batch on the real /stop route", async () => {
+  it("hints to check the batch id when its first page of runs is empty", async () => {
+    const runs = `${T}/simulations/${SIM}/batches/${BATCH}/runs`;
+    const api = routedApi({
+      [`GET ${runs}`]: () => ({ data: [], pagination: { total: 0 } }),
+    });
+    const first = await run(api, {
+      operation: "get_runs",
+      simulationReference: SIM,
+      batchReference: BATCH,
+    });
+    expect(first.runs).toEqual([]);
+    expect(first._hints.action).toContain(
+      `get_batch", simulationReference: "${SIM}", batchReference: "${BATCH}"`,
+    );
+
+    const later = await run(api, {
+      operation: "get_runs",
+      simulationReference: SIM,
+      batchReference: BATCH,
+      skip: 20,
+    });
+    expect(later).not.toHaveProperty("_hints");
+  });
+
+  it("returns a stop_batch preflight without confirm and stops nothing", async () => {
+    const api = routedApi({
+      [`GET ${T}/simulations/${SIM}/batches/${BATCH}`]: () => ({
+        _id: BATCH,
+        name: "Nightly",
+        status: "IN_PROGRESS",
+      }),
+    });
+    const result = await run(api, {
+      operation: "stop_batch",
+      simulationReference: SIM,
+      batchReference: BATCH,
+    });
+
+    expect(api.post).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      operation: "stop_batch",
+      batchReference: BATCH,
+      name: "Nightly",
+      status: "IN_PROGRESS",
+      stopped: false,
+    });
+    expect(result._hints.action).toContain("confirm: true");
+  });
+
+  it("stops a batch on the real /stop route with confirm: true", async () => {
     const api = routedApi({
       [`POST ${T}/simulations/${SIM}/batches/${BATCH}/stop`]: () => ({}),
     });
@@ -528,6 +594,7 @@ describe("manage_simulations batches and runs", () => {
       operation: "stop_batch",
       simulationReference: SIM,
       batchReference: BATCH,
+      confirm: true,
     });
 
     expect(api.post).toHaveBeenCalledWith(
@@ -542,7 +609,7 @@ describe("manage_simulations batches and runs", () => {
     });
   });
 
-  it("reruns a batch with its configuration, stop condition and frozen evaluation profiles", async () => {
+  it("reruns a batch with its configuration, mocking, stop condition and frozen evaluation profiles", async () => {
     const api = routedApi({
       [`GET ${T}/simulations/${SIM}/batches/${BATCH}`]: () => ({
         _id: BATCH,
@@ -554,6 +621,10 @@ describe("manage_simulations batches and runs", () => {
           entrypoint: "snapshot-1",
           localeReferenceId: "locale-1",
           largeLanguageModelReferenceId: "llm-1",
+          enableMocking: true,
+          data: { customer: "vip" },
+          finalPing: 5000,
+          emailNotifications: ["qa@example.com"],
           ignored: true,
         },
         stopCondition: { type: "firstFailure" },
@@ -580,6 +651,11 @@ describe("manage_simulations batches and runs", () => {
         entrypoint: "snapshot-1",
         localeReferenceId: "locale-1",
         largeLanguageModelReferenceId: "llm-1",
+        // A mocked batch must rerun mocked: the service defaults this to false.
+        enableMocking: true,
+        data: { customer: "vip" },
+        finalPing: 5000,
+        emailNotifications: ["qa@example.com"],
       },
       evaluationProfileReferenceIds: ["ep-1"],
       stopCondition: { type: "firstFailure" },
@@ -636,10 +712,17 @@ describe("manage_simulations schedules and dashboard", () => {
       [`GET ${schedules}`]: () => ({
         scheduler: {
           _id: SCHED,
+          id: SCHED,
+          runName: "Nightly",
           nextScheduledRun: "2026-07-15T07:00:00.000Z",
           timezone: "Pacific/Apia",
           cronScheduler: "0 9 * * *",
           time: "2026-07-14T07:00:00.000Z",
+          projectReference: P,
+          organisationReference: "org-1",
+          createdBy: "user-1",
+          lastChangedBy: "user-1",
+          emailNotifications: ["qa@example.com"],
         },
       }),
     });
@@ -653,6 +736,19 @@ describe("manage_simulations schedules and dashboard", () => {
     );
     expect(result.scheduler).not.toHaveProperty("cronScheduler");
     expect(result.scheduler).not.toHaveProperty("time");
+    // Ownership, audit ids, addresses and the id no operation takes are gone.
+    for (const key of [
+      "_id",
+      "id",
+      "projectReference",
+      "organisationReference",
+      "createdBy",
+      "lastChangedBy",
+      "emailNotifications",
+    ]) {
+      expect(result.scheduler).not.toHaveProperty(key);
+    }
+    expect(result.scheduler.runName).toBe("Nightly");
     // The schedule fires in its own stored zone, which differs from the
     // project's here, so that zone stays visible under another name.
     expect(result.scheduler).not.toHaveProperty("timezone");
@@ -687,9 +783,11 @@ describe("manage_simulations schedules and dashboard", () => {
         _id: SIM,
         aiAgentV2ReferenceId: AGENT_UUID,
       }),
-      [`POST ${schedules}`]: () => ({ scheduler: { _id: SCHED } }),
+      [`POST ${schedules}`]: () => ({
+        scheduler: { _id: SCHED, runName: "Nightly", createdBy: "user-1" },
+      }),
     });
-    await run(api, {
+    const result = await run(api, {
       operation: "upsert_schedule",
       simulationReference: SIM,
       name: "Nightly",
@@ -713,6 +811,7 @@ describe("manage_simulations schedules and dashboard", () => {
       },
       { params: { projectId: P }, noRetry: true },
     );
+    expect(result.scheduler).toEqual({ runName: "Nightly" });
   });
 
   it("updates the existing schedule instead of creating a second one", async () => {
@@ -720,21 +819,26 @@ describe("manage_simulations schedules and dashboard", () => {
       [`GET ${schedules}`]: () => ({
         scheduler: { _id: SCHED, runName: "Old" },
       }),
-      [`PATCH ${schedules}/${SCHED}`]: (body) => ({ scheduler: body }),
+      [`PATCH ${schedules}/${SCHED}`]: (body) => ({
+        scheduler: { _id: SCHED, ...body, lastChangedBy: "user-1" },
+      }),
     });
-    await run(api, {
+    const result = await run(api, {
       operation: "upsert_schedule",
       simulationReference: SIM,
       name: "Nightly",
       time: "21:00",
     });
 
+    // A PATCH is idempotent, so it keeps the client's 5xx retry.
     expect(api.patch).toHaveBeenCalledWith(
       `${schedules}/${SCHED}`,
       { runName: "Nightly", time: "21:00" },
-      { params: { projectId: P }, noRetry: true },
+      { params: { projectId: P } },
     );
     expect(api.post).not.toHaveBeenCalled();
+    expect(result.scheduler).not.toHaveProperty("_id");
+    expect(result.scheduler).not.toHaveProperty("lastChangedBy");
   });
 
   it("names every missing field on create and writes nothing", async () => {
@@ -764,31 +868,38 @@ describe("manage_simulations schedules and dashboard", () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
-  it("updates a schedule with only the fields passed", async () => {
+  it("updates the simulation's own schedule with only the fields passed, ignoring a passed schedule id", async () => {
+    const other = "60d5ec49f1a2c8b1a4e0d999";
     const api = routedApi({
+      [`GET ${schedules}`]: () => ({ scheduler: [{ id: SCHED }] }),
       [`PATCH ${schedules}/${SCHED}`]: (body) => ({ scheduler: body }),
     });
     await run(api, {
       operation: "upsert_schedule",
       simulationReference: SIM,
-      scheduleReference: SCHED,
+      // No longer part of the tool; a stale id must not pick the schedule.
+      scheduleReference: other,
       enableSchedule: false,
     });
 
+    expect(api.get).toHaveBeenCalledWith(schedules, {
+      params: { projectId: P },
+    });
     expect(api.patch).toHaveBeenCalledWith(
       `${schedules}/${SCHED}`,
       { enableSchedule: false },
-      { params: { projectId: P }, noRetry: true },
+      { params: { projectId: P } },
     );
   });
 
   it("refuses an update that changes nothing", async () => {
-    const api = routedApi({});
+    const api = routedApi({
+      [`GET ${schedules}`]: () => ({ scheduler: { _id: SCHED } }),
+    });
     await expect(
       run(api, {
         operation: "upsert_schedule",
         simulationReference: SIM,
-        scheduleReference: SCHED,
       }),
     ).rejects.toThrow(/at least one of/);
     expect(api.patch).not.toHaveBeenCalled();
@@ -909,10 +1020,14 @@ describe("manage_simulations personas", () => {
     );
   });
 
-  it("returns drafts whose criteria create accepts verbatim", async () => {
-    // The live service answers with type "TEXT", which create rejects.
+  it("returns drafts that create accepts verbatim", async () => {
+    // The live service answers with simulationName, personaDescription and
+    // type "TEXT", none of which create takes.
     const draft = (type: string) => ({
       simulationName: "Rebook",
+      personaName: "Tom",
+      personaDescription: "A busy traveller",
+      mission: "Rebook a flight",
       successCriteria: [
         { type, params: { name: "Done", text: "booked" } },
         { type: "GOAL_COMPLETED", params: { name: "Goal", referenceId: "g" } },
@@ -948,15 +1063,17 @@ describe("manage_simulations personas", () => {
         "text",
         "goalCompleted",
       ]);
+      expect(pkg).toMatchObject({
+        name: "Rebook",
+        persona: "A busy traveller",
+      });
+      expect(pkg).not.toHaveProperty("simulationName");
+      expect(pkg).not.toHaveProperty("personaDescription");
       expect(
         manageSimulationsSchema.safeParse({
           operation: "create",
           projectId: P,
-          name: "n",
-          persona: "p",
-          personaName: "pn",
-          mission: "m",
-          successCriteria: pkg.successCriteria,
+          ...pkg,
           flowReferenceId: FLOW_UUID,
         }).success,
       ).toBe(true);
@@ -974,7 +1091,8 @@ describe("manage_simulations import_transcript", () => {
       [`POST ${T}/v1/generate-from-transcript`]: () => ({
         scenarios: [
           {
-            name: "A",
+            simulationName: "A",
+            personaDescription: "A busy traveller",
             successCriteria: [
               { type: "TEXT", params: { name: "Done", text: "booked" } },
               { type: "custom", params: { name: "Other" } },
@@ -991,7 +1109,7 @@ describe("manage_simulations import_transcript", () => {
     const result = await run(api, {
       operation: "import_transcript",
       filePath: csv,
-      flowReferenceId: FLOW_UUID,
+      flowId: FLOW_ID,
     });
 
     expect(api.post.mock.calls[0]).toEqual([
@@ -1014,7 +1132,8 @@ describe("manage_simulations import_transcript", () => {
       {
         projectReference: P,
         requestId: "req-1",
-        flowReference: FLOW_UUID,
+        // The Flow's 24-hex _id, never its UUID.
+        flowReference: FLOW_ID,
         numberOfSuccessCriteria: 3,
       },
       { timeout: SIMULATOR_LLM_TIMEOUT_MS, noRetry: true },
@@ -1024,6 +1143,7 @@ describe("manage_simulations import_transcript", () => {
     // and every other field pass through untouched.
     expect(result.scenarios[0]).toEqual({
       name: "A",
+      persona: "A busy traveller",
       successCriteria: [
         { type: "text", params: { name: "Done", text: "booked" } },
         { type: "custom", params: { name: "Other" } },
@@ -1212,6 +1332,51 @@ describe("manage_simulations errors", () => {
     expect(result._hints.action).toBe("Rate limited; wait a moment and retry.");
   });
 
+  it("turns a timed-out generation into a result, for each LLM operation only", async () => {
+    const timeout = () => {
+      throw Object.assign(new Error("timeout of 120000ms exceeded"), {
+        code: "ECONNABORTED",
+      });
+    };
+    const api = routedApi({
+      [`POST ${T}/personas/options`]: timeout,
+      [`POST ${T}/personas/generate`]: timeout,
+      [`POST ${T}/personas/regenerate-field`]: timeout,
+      [`POST ${T}/v1/transcript-request`]: () => ({ requestId: "req-1" }),
+      [`POST ${T}/v1/generate-from-transcript`]: timeout,
+      [`GET ${T}/simulations/${SIM}`]: timeout,
+    });
+    const csv = join(tmp, "timeout.csv");
+    writeFileSync(csv, "speaker,message,created_at\n");
+    const type = { name: "Busy", description: "In a hurry" };
+    for (const args of [
+      { operation: "persona_options", flowId: FLOW_ID },
+      {
+        operation: "generate_persona",
+        flowId: FLOW_ID,
+        selectedMissionType: type,
+        selectedPersonaType: type,
+      },
+      {
+        operation: "regenerate_persona_field",
+        fieldToRegenerate: "mission",
+        ...scenario,
+      },
+      { operation: "import_transcript", filePath: csv },
+    ]) {
+      const result = await run(api, args);
+      expect(result).toMatchObject({
+        error: "simulator_generation_timeout",
+        operation: args.operation,
+      });
+      expect(result._hints.action).toMatch(/within 2 minutes.*at most once/);
+    }
+    // Any other operation still throws on a timeout.
+    await expect(
+      run(api, { operation: "get", simulationReference: SIM }),
+    ).rejects.toThrow("timeout of 120000ms exceeded");
+  });
+
   it("passes 5xx errors on", async () => {
     await expect(get(getFails(httpError(500)))).rejects.toThrow("HTTP 500");
   });
@@ -1228,6 +1393,7 @@ describe("manage_simulations errors", () => {
       operation: "stop_batch",
       simulationReference: SIM,
       batchReference: BATCH,
+      confirm: true,
     });
 
     expect(result.error).toBe("simulator_not_found");

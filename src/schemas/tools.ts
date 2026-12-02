@@ -1442,7 +1442,11 @@ export const manageSimulationsSchema = z.discriminatedUnion("operation", [
     runReference: idSchema.optional(),
     ...paginationSchema,
   }),
-  z.object({ operation: z.literal("stop_batch"), ...simulatorBatchScope }),
+  z.object({
+    operation: z.literal("stop_batch"),
+    ...simulatorBatchScope,
+    confirm: z.boolean().optional(),
+  }),
   z.object({
     operation: z.literal("rerun_batch"),
     ...simulatorBatchScope,
@@ -1457,7 +1461,6 @@ export const manageSimulationsSchema = z.discriminatedUnion("operation", [
     operation: z.literal("upsert_schedule"),
     projectId: idSchema,
     simulationReference: idSchema,
-    scheduleReference: idSchema.optional(),
     name: z.string().min(1).optional(),
     frequency: z.enum(SIMULATOR_SCHEDULE_FREQUENCIES).optional(),
     time: z
@@ -1504,7 +1507,7 @@ export const manageSimulationsSchema = z.discriminatedUnion("operation", [
     operation: z.literal("import_transcript"),
     projectId: idSchema,
     filePath: z.string().min(1),
-    flowReferenceId: simulatorUuidSchema.optional(),
+    flowId: idSchema.optional(),
     numberOfSuccessCriteria: simulatorCriteriaCountSchema.optional(),
     language: simulatorLanguageSchema.optional(),
   }),

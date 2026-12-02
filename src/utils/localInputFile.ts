@@ -11,6 +11,7 @@ import {
   openSync,
   readSync,
   realpathSync,
+  statSync,
 } from "fs";
 import { homedir } from "os";
 import { basename, isAbsolute, join } from "path";
@@ -85,6 +86,11 @@ export function resolveLocalInputFile(
     );
   }
 
+  // Checked before the open too: opening a FIFO waits for a writer, and the
+  // open is synchronous, so a pipe named *.csv would block the whole server.
+  if (!fsCall(name, () => statSync(real)).isFile()) {
+    throw new Error(`${name} is not a regular file.`);
+  }
   const fd = fsCall(name, () => openSync(real, "r"));
   try {
     const opened = fsCall(name, () => fstatSync(fd));

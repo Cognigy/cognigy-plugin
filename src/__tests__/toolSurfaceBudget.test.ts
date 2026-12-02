@@ -13,13 +13,13 @@ const MAX_DESCRIPTION_CHARS = 1000;
 // Raised from 12k for AI Agents (check_capabilities, manage_agent,
 // manage_agent_components): three tools for a second agent kind, agreed with
 // the plugin owner. Workflow prose still belongs in the skills. Raised from
-// 15k for manage_simulations (Simulator, CGY-51346); pending plugin-owner
-// agreement.
-const MAX_TOTAL_DESCRIPTION_CHARS = 16_000;
+// 15k for manage_simulations (Simulator, CGY-51346), agreed with the plugin
+// owner.
+const MAX_TOTAL_DESCRIPTION_CHARS = 15_700;
 // Raised from 60k when manage_a2a_server, the a2a tool config and the Bedrock
 // fields landed, and from 70k for the AI Agent tools' settings schemas: that
 // growth is schema structure, not prose. Raised from 80k for
-// manage_simulations (Simulator, CGY-51346); pending plugin-owner agreement.
+// manage_simulations (Simulator, CGY-51346), agreed with the plugin owner.
 const MAX_TOTAL_DEFINITION_CHARS = 85_500;
 const MAX_FIELD_DESCRIPTION_CHARS = 450;
 const MAX_INSTRUCTIONS_CHARS = 2_000;

@@ -33,24 +33,26 @@ function errorWith(status: number, url = "/v2.0/projects"): AxiosError {
   } as unknown as AxiosError;
 }
 
+// Every suite here asserts the no-proxy message, so a proxy in the developer's
+// environment is cleared for each test and restored after it.
+let savedEnv: Record<string, string | undefined>;
+
+beforeEach(() => {
+  savedEnv = {};
+  for (const key of PROXY_ENV_VARS) {
+    savedEnv[key] = process.env[key];
+    delete process.env[key];
+  }
+});
+
+afterEach(() => {
+  for (const key of PROXY_ENV_VARS) {
+    if (savedEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = savedEnv[key];
+  }
+});
+
 describe("describeUnexpectedBody", () => {
-  let savedEnv: Record<string, string | undefined>;
-
-  beforeEach(() => {
-    savedEnv = {};
-    for (const key of PROXY_ENV_VARS) {
-      savedEnv[key] = process.env[key];
-      delete process.env[key];
-    }
-  });
-
-  afterEach(() => {
-    for (const key of PROXY_ENV_VARS) {
-      if (savedEnv[key] === undefined) delete process.env[key];
-      else process.env[key] = savedEnv[key];
-    }
-  });
-
   it("includes the status and a snippet of an HTML body", () => {
     const message = describeUnexpectedBody(
       "<html>\n  <body>\n    ERROR: The requested URL could not be retrieved\n  </body>\n</html>",
@@ -209,19 +211,6 @@ describe("formatApiError fallback message", () => {
 });
 
 describe("formatApiError JSON passthrough limits", () => {
-  const saved: Record<string, string | undefined> = {};
-  beforeEach(() => {
-    for (const key of PROXY_ENV_VARS) {
-      saved[key] = process.env[key];
-      delete process.env[key];
-    }
-  });
-  afterEach(() => {
-    for (const key of PROXY_ENV_VARS) {
-      if (saved[key] === undefined) delete process.env[key];
-      else process.env[key] = saved[key];
-    }
-  });
   const withBody = (data: unknown) =>
     formatApiError({
       config: { url: "https://api-trial.cognigy.ai/testing/simulations" },

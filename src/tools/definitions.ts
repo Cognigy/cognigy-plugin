@@ -2507,7 +2507,7 @@ export const tools: ToolDefinition[] = [
   {
     name: "manage_simulations",
     description:
-      "Test an agent with the Cognigy Simulator: a simulation is a scenario (persona, mission, success criteria) for one Flow or AI Agent, and running it starts a batch of simulated conversations. Operations: list, get, create, update, clone, delete (returns a preflight until confirm is true; removes its batches, runs and schedules permanently); run starts a batch; list_batches, get_batch, get_runs (one run with its transcript when runReference is set), stop_batch (only after the user agrees), rerun_batch (replays a batch's target, snapshot, locale, LLM, evaluation profiles, run count and stop condition); list_schedules, upsert_schedule (one schedule per simulation); dashboard; persona_options, generate_persona and regenerate_persona_field draft scenarios; import_transcript turns a local CSV transcript into up to 3 drafts. Times come with <field>Local values in the project timezone. The simulator skill covers the workflow.",
+      "Test a Flow or AI Agent with the Cognigy Simulator. A simulation is a test scenario (persona, mission, success criteria) for one target; run starts a batch of simulated conversations, rerun_batch repeats a batch with its original configuration. Operations: list, get, create, update, clone, delete and stop_batch (both return a preflight until confirm is true; delete also removes the simulation's batches, runs and schedules permanently); run, rerun_batch, list_batches, get_batch, get_runs; list_schedules, upsert_schedule; dashboard; persona_options, generate_persona, regenerate_persona_field and import_transcript (a local CSV file) draft scenarios. Follow the simulator skill.",
     annotations: {
       title: "Manage Simulations",
       readOnlyHint: false,
@@ -2555,12 +2555,8 @@ export const tools: ToolDefinition[] = [
         },
         runReference: {
           type: "string",
-          description: "get_runs: one run's id, to read it in full.",
-        },
-        scheduleReference: {
-          type: "string",
           description:
-            "upsert_schedule: the schedule to change; omit to create one.",
+            "get_runs: one run's id, to read it in full with its transcript.",
         },
         name: {
           type: "string",
@@ -2571,18 +2567,27 @@ export const tools: ToolDefinition[] = [
           type: "string",
           description: "list: case-insensitive name match.",
         },
-        persona: { type: "string", description: "Persona description." },
-        personaName: { type: "string", description: "Short persona name." },
+        persona: {
+          type: "string",
+          description:
+            "Persona description. Required for create and regenerate_persona_field.",
+        },
+        personaName: {
+          type: "string",
+          description:
+            "Short persona name. Required for create and regenerate_persona_field.",
+        },
         mission: {
           type: "string",
-          description: "What the persona tries to achieve.",
+          description:
+            "What the persona tries to achieve. Required for create and regenerate_persona_field.",
         },
         successCriteria: {
           type: "array",
           minItems: 1,
           maxItems: 10,
           description:
-            "{ type: 'text', params: { name, text } } or { type: 'goalCompleted', params: { name, referenceId } }, referenceId a goal UUID only the user provides.",
+            "Required for create and regenerate_persona_field. { type: 'text', params: { name, text } } or { type: 'goalCompleted', params: { name, referenceId } }, referenceId a goal UUID only the user provides.",
           items: {
             type: "object",
             properties: {
@@ -2606,7 +2611,7 @@ export const tools: ToolDefinition[] = [
         flowReferenceId: {
           type: "string",
           description:
-            "Flow UUID: the target on create/update (this or agentReferenceId), or the target of import_transcript drafts.",
+            "Flow UUID: the target on create/update (this or agentReferenceId).",
         },
         agentReferenceId: {
           type: "string",
@@ -2615,7 +2620,7 @@ export const tools: ToolDefinition[] = [
         flowId: {
           type: "string",
           description:
-            "24-char hex Flow id. Required for persona_options and generate_persona.",
+            "24-char hex Flow id. Required for persona_options and generate_persona; optional Flow context for import_transcript.",
         },
         numberOfExecutions: {
           type: "integer",
@@ -2658,15 +2663,19 @@ export const tools: ToolDefinition[] = [
         },
         selectedMissionType: {
           type: "object",
-          description: "{ name, description } from persona_options.",
+          description:
+            "Required for generate_persona. { name, description } from persona_options.",
         },
         selectedPersonaType: {
           type: "object",
-          description: "{ name, description } from persona_options.",
+          description:
+            "Required for generate_persona. { name, description } from persona_options.",
         },
         fieldToRegenerate: {
           type: "string",
           enum: [...SIMULATOR_DRAFT_FIELDS],
+          description:
+            "Required for regenerate_persona_field: the draft field to rewrite.",
         },
         successCriteriaIndex: {
           type: "integer",
@@ -2687,11 +2696,13 @@ export const tools: ToolDefinition[] = [
         },
         filePath: {
           type: "string",
-          description: "import_transcript: absolute path to a local .csv file.",
+          description:
+            "Required for import_transcript: absolute path to a local .csv file.",
         },
         confirm: {
           type: "boolean",
-          description: "delete: true deletes; omitted returns a preflight.",
+          description:
+            "delete, stop_batch: true deletes or stops; omitted returns a preflight.",
         },
       },
       required: ["operation", "projectId"],

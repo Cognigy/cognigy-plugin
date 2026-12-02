@@ -1,4 +1,5 @@
 import { describe, it, expect, afterAll } from "@jest/globals";
+import { execFileSync } from "child_process";
 import {
   chmodSync,
   mkdirSync,
@@ -114,6 +115,19 @@ describe("resolveLocalInputFile", () => {
       "folder.csv is not a regular file.",
     );
   });
+
+  // Opening a FIFO blocks until a writer appears; the open is synchronous, so
+  // reaching it would hang this test (and the server) instead of failing.
+  (process.platform === "win32" ? it.skip : it)(
+    "rejects a named pipe before opening it",
+    () => {
+      const fifo = join(dir, "pipe.csv");
+      execFileSync("mkfifo", [fifo]);
+      expect(() => resolveLocalInputFile(fifo, CSV)).toThrow(
+        "pipe.csv is not a regular file.",
+      );
+    },
+  );
 
   it("names only the file and the error code when a parent directory loops", () => {
     symlinkSync(join(dir, "loop-b"), join(dir, "loop-a"));

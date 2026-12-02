@@ -16,7 +16,7 @@ The Simulator tests an agent with automated conversations. Everything here goes 
 
 ## Ids
 
-- `simulationReference`, `batchReference`, `runReference` and `scheduleReference` are 24-char
+- `simulationReference`, `batchReference` and `runReference` are 24-char
   hex ids from earlier results. Never guess one and never use a simulation's UUID.
 - Flows and AI Agents have two ids. Targets take the **UUID** `referenceId`
   (`flowReferenceId`, `agentReferenceId`). Persona operations take the Flow's **24-char hex
@@ -45,8 +45,8 @@ The Simulator tests an agent with automated conversations. Everything here goes 
    `get_runs { ..., runReference }` for one run's transcript and per-criterion results.
 4. Summarize: success rate, which criteria failed, and what the transcript shows went wrong.
 
-`rerun_batch` replays a batch's target, snapshot, locale, LLM, evaluation profiles, run
-count and stop condition as a new batch. Use it for "run that again". A fresh `run`
+`rerun_batch` replays a batch's target, snapshot, locale, LLM, mocking, evaluation profiles,
+run count and stop condition as a new batch. Use it for "run that again". A fresh `run`
 uses the scenario's current settings instead. Multivariate batches cannot be rerun.
 
 `list_batches` without `simulationReference` lists every batch in the project.
@@ -61,8 +61,7 @@ mission and success criteria with the user (or use `import_transcript`), then
 2. `persona_options { flowId }` returns the valid persona types, mission types and suggested
    success criteria. Never invent types.
 3. `generate_persona { flowId, selectedMissionType, selectedPersonaType }` with one of each,
-   verbatim from step 2. It drafts the name, persona, mission and success criteria; its
-   `simulationName` is `name` and its `personaDescription` is `persona` in this tool.
+   verbatim from step 2. It drafts the name, persona, mission and success criteria.
 4. Show the draft. To change one field, `regenerate_persona_field` with the whole current
    draft (`name`, `personaName`, `persona`, `mission`, `successCriteria`) and
    `fieldToRegenerate`; add `successCriteriaIndex` for one criterion.
@@ -88,7 +87,8 @@ Success criteria:
 ## Create simulations from a transcript
 
 Ask the user for the path of a CSV transcript on their machine, then
-`import_transcript { filePath, flowReferenceId? }`. One call uploads the file and returns up to
+`import_transcript { filePath, flowId? }` (the Flow's 24-char hex id, for drafts with the
+Flow's context). One call uploads the file and returns up to
 three scenario drafts. The service rejects a file without the header row
 `speaker,message,created_at` or with fewer than 100 words of conversation; if it does, tell the
 user what to change rather than editing their file. Show them, and `create` the one the user picks with its target. If the
@@ -120,18 +120,7 @@ convert a time yourself or name a timezone the result does not contain. If a res
 - `delete` is permanent and also removes the simulation's batches, runs and schedules.
   Without `confirm` it only returns a preflight: show it, and retry with `confirm: true`
   only after the user agrees.
-- `stop_batch` ends the remaining runs of a batch. Confirm first.
+- `stop_batch` ends the remaining runs of a batch. Like `delete`, it returns a preflight
+  without `confirm`: retry with `confirm: true` only after the user agrees.
 - Locale selection is not supported: the scenario's own locale or the project's primary one
   is used. If the user asks for a locale, say so.
-
-## Errors
-
-- `simulator_forbidden`: status 401 means the key's user lacks the Simulator right for that
-  operation; 403 means no access to the project (not a member, API-key login not allowed, a
-  wrong projectId or an id from another project). Tell the user; don't retry.
-- `simulator_unavailable` / `transcript_import_unavailable`: not on this environment.
-- `simulator_not_found`: the id does not exist (deleted, expired or wrong). List again.
-- `simulator_request_rejected`: the service refused the input; its message says why.
-- `simulation_has_no_target`: ask which Flow or AI Agent it tests and `update` it.
-- `scenario_target_mismatch`: a scenario cannot switch between a Flow and an AI Agent;
-  create a new one for the other target.
