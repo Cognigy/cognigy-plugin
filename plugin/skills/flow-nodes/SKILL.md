@@ -404,9 +404,9 @@ Jump execution to another flow or a specific node.
 **Config:**
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| flowId | string | No | Target flow reference ID (for cross-flow jumps) |
-| nodeId | string | No | Target node ID within the flow |
-| executionMode | string | No | `execute` (default) or `goAndDontReturn` |
+| flowId | string | Yes | Target Flow reference ID. Needed for a jump within the same Flow too: pass that Flow's own reference ID. |
+| nodeId | string | Yes | Target node ID within that Flow. A Go To without `flowId` and `nodeId` is created, then fails when it runs (`flowId is required` / `nodeId is required`). |
+| executionMode | string | No | `continue` (default): go to the target and keep executing with the current input. `wait`: go to the target and stop until the next user input. No other value is accepted. Neither returns to the calling Flow. Call-and-return is the Execute Flow node, which `manage_flow_nodes` cannot create. |
 
 ---
 
