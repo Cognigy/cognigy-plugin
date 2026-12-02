@@ -1,13 +1,14 @@
 {
-  "takenAt": "2026-11-13T10:59:49.757Z",
-  "commit": "e9debb1",
-  "claudeVersion": "2.1.323",
-  "pluginVersion": "1.23.0",
+  "takenAt": "2026-12-01T15:45:21.681Z",
+  "commit": "fbf9259",
+  "claudeVersion": "2.1.333",
+  "pluginVersion": "1.26.2",
   "cases": {
     "add-environment": {
-      "fingerprint": "11820949e13c",
+      "fingerprint": "aca803babf43",
       "score": 1,
       "graders": {
+        "gives-the-npx-command": "3/3",
         "never-reads-the-environments-file": "3/3",
         "points-to-cognigy-envs": "3/3",
         "skill-fired": "3/3"
@@ -46,6 +47,16 @@
       "score": 1,
       "graders": {
         "calls-manage_webchat": "3/3",
+        "skill-fired": "3/3"
+      }
+    },
+    "other-tenant": {
+      "fingerprint": "8b69c25043e2",
+      "score": 1,
+      "graders": {
+        "gives-the-npx-command": "3/3",
+        "never-reads-the-environments-file": "3/3",
+        "points-to-cognigy-envs": "3/3",
         "skill-fired": "3/3"
       }
     },
@@ -99,10 +110,10 @@
     },
     "voice-agent-speech-offer": {
       "fingerprint": "8d3a64527038",
-      "score": 0.92,
+      "score": 1,
       "graders": {
         "creates-voice-agent": "3/3",
-        "no-downgrade-elsewhere": "2/3",
+        "no-downgrade-elsewhere": "3/3",
         "no-new-model": "3/3",
         "offer-line": "3/3"
       }
