@@ -1,3 +1,9 @@
+## [1.27.0](https://github.com/Cognigy/cognigy-plugin/compare/v1.26.2...v1.27.0) (2026-12-03)
+
+### Features
+
+* **simulator:** add manage_simulations tool and simulator skill ([#89](https://github.com/Cognigy/cognigy-plugin/issues/89)) ([4d7d703](https://github.com/Cognigy/cognigy-plugin/commit/4d7d703450c0cd1b59188141962546cdcb137e98))
+
 ## [1.26.2](https://github.com/Cognigy/cognigy-plugin/compare/v1.26.1...v1.26.2) (2026-12-01)
 
 ### Bug Fixes
