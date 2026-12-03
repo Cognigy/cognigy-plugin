@@ -19,6 +19,45 @@ export function withHints<T extends object>(
 
 const rid = (r: any): string => r._id || r.id;
 
+/** Ownership and audit ids the Simulator returns; no follow-up call takes them. */
+const SIMULATOR_INTERNAL_FIELDS = [
+  "projectReference",
+  "organisationReference",
+  "createdBy",
+  "lastChangedBy",
+];
+
+/** An AI Agent target, named as the tool takes it; users never hear "V2". */
+function renameAgentTarget(record: any): any {
+  if (record.aiAgentV2ReferenceId !== undefined) {
+    record.agentReferenceId = record.aiAgentV2ReferenceId;
+    delete record.aiAgentV2ReferenceId;
+  }
+  return record;
+}
+
+/**
+ * A Simulator document with its `_id` renamed to the reference the next call
+ * takes. The service also sends the same value as `id`; both go, so each id
+ * has one name. They are dropped only when there is one to rename, so nothing
+ * is lost.
+ */
+function simulatorRecord(r: any, referenceKey: string, drop: string[]): any {
+  const out: any = { ...r };
+  for (const key of [...SIMULATOR_INTERNAL_FIELDS, ...drop]) delete out[key];
+  renameAgentTarget(out);
+  if (out.simulationFrozen && typeof out.simulationFrozen === "object") {
+    const frozen = { ...out.simulationFrozen };
+    for (const key of SIMULATOR_INTERNAL_FIELDS) delete frozen[key];
+    out.simulationFrozen = renameAgentTarget(frozen);
+  }
+  const reference = r._id ?? r.id;
+  if (reference === undefined) return out;
+  delete out._id;
+  delete out.id;
+  return { [referenceKey]: reference, ...out };
+}
+
 export const RESOURCE_FILTERS: Record<string, (raw: any) => any> = {
   // `projectId` comes from the API as `projectReference`. It is exposed here
   // because snapshots are project-scoped: a caller holding only an agent id
@@ -184,6 +223,55 @@ export const RESOURCE_FILTERS: Record<string, (raw: any) => any> = {
           }
         : {}),
     };
+  },
+  // Simulator (manage_simulations). The UUID `referenceId` is dropped: a
+  // simulation is addressed by its `_id` only, and showing both invites the
+  // wrong one. flowId stays because the persona operations take it.
+  simulation: (r) =>
+    simulatorRecord(r, "simulationReference", [
+      "referenceId",
+      "resourceIds",
+      "jobNodeId",
+      "aiAgentId",
+    ]),
+  simulation_summary: (r) => ({
+    simulationReference: rid(r),
+    name: r.name,
+    personaName: r.personaName,
+    mission: r.mission,
+    flowReferenceId: r.flowReferenceId,
+    agentReferenceId: r.aiAgentV2ReferenceId,
+    lastChanged: r.lastChanged,
+  }),
+  // simulationReference is kept: a project-wide batch list is the only place a
+  // batch's scenario can be read from, and get_batch needs it. The run config's
+  // notification addresses and starting user are personal data the model has
+  // no use for (rerun_batch reads the unfiltered batch).
+  simulation_batch: (r) => {
+    const out = simulatorRecord(r, "batchReference", []);
+    if (out.runConfig && typeof out.runConfig === "object") {
+      const {
+        emailNotifications: _emails,
+        userId: _userId,
+        ...runConfig
+      } = out.runConfig;
+      out.runConfig = runConfig;
+    }
+    return out;
+  },
+  simulation_run: (r) => simulatorRecord(r, "runReference", []),
+  // A schedule is addressed by its simulation (one each), so no operation takes
+  // its id. emailNotifications holds addresses the model has no use for.
+  simulation_schedule: (r) => {
+    const out: any = { ...r };
+    for (const key of [
+      ...SIMULATOR_INTERNAL_FIELDS,
+      "emailNotifications",
+      "_id",
+      "id",
+    ])
+      delete out[key];
+    return out;
   },
   // Project log entry. meta.text is the user's message or the agent's output,
   // so it stays out of this view; get_resource returns the rest of meta.

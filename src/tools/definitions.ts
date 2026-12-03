@@ -9,6 +9,9 @@ import {
   BEDROCK_LOCATIONS,
   LOG_LEVELS,
   SETUP_LLM_PROVIDERS,
+  SIMULATOR_DASHBOARD_SECTIONS,
+  SIMULATOR_DRAFT_FIELDS,
+  SIMULATOR_SCHEDULE_FREQUENCIES,
 } from "../schemas/tools.js";
 
 export interface ToolDefinition {
@@ -2499,6 +2502,212 @@ export const tools: ToolDefinition[] = [
         skip: { type: "integer", minimum: 0 },
       },
       required: ["operation", "component", "projectId"],
+    },
+  },
+  // Cognigy Simulator (service-testing): scenarios, batches, schedules.
+  {
+    name: "manage_simulations",
+    description:
+      "Test a Flow or AI Agent with the Cognigy Simulator. A simulation is a test scenario (persona, mission, success criteria) for one target; run starts a batch of simulated conversations, rerun_batch repeats a batch's configuration. Operations: list, get, create, update, clone; delete and stop_batch return a preflight until confirm is true (delete also removes the simulation's batches, runs and schedules permanently); run, rerun_batch, list_batches, get_batch, get_runs; list_schedules, upsert_schedule; dashboard; persona_options, generate_persona, regenerate_persona_field and import_transcript (a local CSV file) draft scenarios. Follow the simulator skill.",
+    annotations: {
+      title: "Manage Simulations",
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        operation: {
+          type: "string",
+          enum: [
+            "list",
+            "get",
+            "create",
+            "update",
+            "delete",
+            "clone",
+            "run",
+            "list_batches",
+            "get_batch",
+            "get_runs",
+            "stop_batch",
+            "rerun_batch",
+            "list_schedules",
+            "upsert_schedule",
+            "dashboard",
+            "persona_options",
+            "generate_persona",
+            "regenerate_persona_field",
+            "import_transcript",
+          ],
+        },
+        projectId: { type: "string", description: "24-char hex project ID." },
+        simulationReference: {
+          type: "string",
+          description:
+            "24-char hex simulation id, never its UUID. Required for every operation on one simulation, its batches or schedules; optional filter for list_batches.",
+        },
+        batchReference: {
+          type: "string",
+          description:
+            "24-char hex batch id. Required for get_batch, get_runs, stop_batch, rerun_batch.",
+        },
+        runReference: {
+          type: "string",
+          description:
+            "get_runs: one run's id, read in full with its transcript.",
+        },
+        name: {
+          type: "string",
+          description:
+            "Required for create and regenerate_persona_field. Simulation name (also clone, update), batch name (run, rerun_batch); upsert_schedule: names the scheduled batches (sent as runName), required to create.",
+        },
+        nameFilter: {
+          type: "string",
+          description: "list: case-insensitive name match.",
+        },
+        persona: {
+          type: "string",
+          description:
+            "Persona description. Required for create and regenerate_persona_field.",
+        },
+        personaName: {
+          type: "string",
+          description: "Short persona name. Required like persona.",
+        },
+        mission: {
+          type: "string",
+          description:
+            "What the persona tries to achieve. Required like persona.",
+        },
+        successCriteria: {
+          type: "array",
+          minItems: 1,
+          maxItems: 10,
+          description:
+            "Required like persona. { type: 'text', params: { name, text } } or { type: 'goalCompleted', params: { name, referenceId } }, referenceId a goal UUID only the user provides.",
+          items: {
+            type: "object",
+            properties: {
+              type: { type: "string", enum: ["text", "goalCompleted"] },
+              params: { type: "object" },
+            },
+            required: ["type", "params"],
+          },
+        },
+        evaluationProfileReferenceIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "Evaluation profile ids; only ids the user provides.",
+        },
+        maxTurns: {
+          type: "integer",
+          minimum: 1,
+          maximum: 30,
+          description: "Default 15.",
+        },
+        flowReferenceId: {
+          type: "string",
+          description:
+            "Flow UUID: the target on create/update (this or agentReferenceId).",
+        },
+        agentReferenceId: {
+          type: "string",
+          description: "AI Agent UUID: the target on create/update.",
+        },
+        flowId: {
+          type: "string",
+          description:
+            "24-char hex Flow id. Required for persona_options and generate_persona; optional Flow context for import_transcript; create/update: the target Flow's hex id, stored as the scenario's Flow context.",
+        },
+        numberOfExecutions: {
+          type: "integer",
+          minimum: 1,
+          maximum: 150,
+          description: "run: conversations in the batch. Default 1.",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 100,
+          description: "Default 20.",
+        },
+        skip: { type: "integer", minimum: 0, description: "Items to skip." },
+        frequency: {
+          type: "string",
+          enum: [...SIMULATOR_SCHEDULE_FREQUENCIES],
+          description: "How often the schedule runs.",
+        },
+        time: {
+          type: "string",
+          pattern: "^([01]\\d|2[0-3]):[0-5]\\d$",
+          description:
+            "24-hour 'HH:mm' in the project timezone, never ISO or UTC.",
+        },
+        numberOfRuns: {
+          type: "integer",
+          minimum: 1,
+          maximum: 150,
+          description: "Conversations per scheduled run. Default 10.",
+        },
+        enableSchedule: {
+          type: "boolean",
+          description: "false pauses the schedule.",
+        },
+        section: {
+          type: "string",
+          enum: [...SIMULATOR_DASHBOARD_SECTIONS],
+          description: "dashboard section. Default overview.",
+        },
+        selectedMissionType: {
+          type: "object",
+          description:
+            "Required for generate_persona. { name, description } from persona_options.",
+        },
+        selectedPersonaType: {
+          type: "object",
+          description:
+            "Required for generate_persona, like selectedMissionType.",
+        },
+        fieldToRegenerate: {
+          type: "string",
+          enum: [...SIMULATOR_DRAFT_FIELDS],
+          description:
+            "Required for regenerate_persona_field: the draft field to rewrite.",
+        },
+        successCriteriaIndex: {
+          type: "integer",
+          minimum: 0,
+          description: "0-based criterion to regenerate.",
+        },
+        numberOfSuccessCriteria: {
+          type: "integer",
+          minimum: 1,
+          maximum: 10,
+          description:
+            "Criteria to draft: persona_options, generate_persona, import_transcript (default 3).",
+        },
+        language: {
+          type: "string",
+          maxLength: 40,
+          pattern: "^[A-Za-z ()\\-]+$",
+          description:
+            "persona_options, generate_persona, regenerate_persona_field, import_transcript: English name of the drafts' language, e.g. 'Spanish'.",
+        },
+        filePath: {
+          type: "string",
+          description:
+            "Required for import_transcript: absolute path to a local .csv file.",
+        },
+        confirm: {
+          type: "boolean",
+          description:
+            "delete, stop_batch: true deletes or stops; omitted returns a preflight.",
+        },
+      },
+      required: ["operation", "projectId"],
     },
   },
 ];
