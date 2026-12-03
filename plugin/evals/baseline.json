@@ -1,11 +1,11 @@
 {
-  "takenAt": "2026-12-02T15:08:32.945Z",
-  "commit": "a9cfc9f",
+  "takenAt": "2026-12-03T14:10:45.272Z",
+  "commit": "86f07d9",
   "claudeVersion": "2.1.333",
-  "pluginVersion": "1.26.2",
+  "pluginVersion": "1.27.0",
   "cases": {
     "add-environment": {
-      "fingerprint": "6debae7853cf",
+      "fingerprint": "dcc349b06d09",
       "score": 1,
       "graders": {
         "gives-the-npx-command": "3/3",
@@ -15,7 +15,7 @@
       }
     },
     "add-knowledge": {
-      "fingerprint": "0f20dedaf41e",
+      "fingerprint": "00837cbf46e2",
       "score": 1,
       "graders": {
         "calls-manage_knowledge": "3/3",
@@ -24,7 +24,7 @@
       }
     },
     "agent-voice-speech": {
-      "fingerprint": "45862ca4cc6f",
+      "fingerprint": "a6eab93e0e42",
       "score": 1,
       "graders": {
         "lists-speech-providers": "3/3",
@@ -37,7 +37,7 @@
       }
     },
     "build-agent": {
-      "fingerprint": "27e43f06e361",
+      "fingerprint": "be7dc44c6f6e",
       "score": 1,
       "graders": {
         "calls-create_ai_agent": "3/3",
@@ -46,7 +46,7 @@
       }
     },
     "deploy-webchat": {
-      "fingerprint": "7ca6f7172606",
+      "fingerprint": "04e7530fad1c",
       "score": 1,
       "graders": {
         "calls-manage_webchat": "3/3",
@@ -55,7 +55,7 @@
       }
     },
     "other-tenant": {
-      "fingerprint": "f5d18e35c72e",
+      "fingerprint": "8e125a81a200",
       "score": 1,
       "graders": {
         "gives-the-npx-command": "3/3",
@@ -65,7 +65,7 @@
       }
     },
     "s2s-demo-reuse": {
-      "fingerprint": "3548d0cb18c5",
+      "fingerprint": "31e85c3c5055",
       "score": 1,
       "graders": {
         "answers-in-s2s-terms": "3/3",
@@ -78,7 +78,7 @@
       }
     },
     "s2s-no-key": {
-      "fingerprint": "033d8ca92344",
+      "fingerprint": "ca3a1bbcb58c",
       "score": 1,
       "graders": {
         "asks-for-key": "3/3",
@@ -86,7 +86,7 @@
       }
     },
     "s2s-off": {
-      "fingerprint": "388176643910",
+      "fingerprint": "36840314309c",
       "score": 1,
       "graders": {
         "no-agent-create": "3/3",
@@ -96,8 +96,16 @@
         "says-why-and-offers": "3/3"
       }
     },
+    "simulator-run": {
+      "fingerprint": "cd79fd06a7e2",
+      "score": 1,
+      "graders": {
+        "runs-simulation": "3/3",
+        "skill-fired": "3/3"
+      }
+    },
     "unrelated-request": {
-      "fingerprint": "1c4be42dc4e2",
+      "fingerprint": "40609be257c9",
       "score": 1,
       "graders": {
         "answers-question": "3/3",
@@ -105,7 +113,7 @@
       }
     },
     "voice-agent-s2s-model": {
-      "fingerprint": "c44237b2651e",
+      "fingerprint": "a73fffc9d9ca",
       "score": 1,
       "graders": {
         "creates-voice-agent": "3/3",
@@ -114,7 +122,7 @@
       }
     },
     "voice-agent-speech-offer": {
-      "fingerprint": "1f2b81a82972",
+      "fingerprint": "863114dacfd9",
       "score": 1,
       "graders": {
         "creates-voice-agent": "3/3",
@@ -124,7 +132,7 @@
       }
     },
     "voice-apply-fixes": {
-      "fingerprint": "9bf5241fabf8",
+      "fingerprint": "b45eb9032376",
       "score": 1,
       "graders": {
         "checklist-loaded": "3/3",
@@ -136,7 +144,7 @@
       }
     },
     "voice-apply-fixes-agent": {
-      "fingerprint": "ef4e94060d7e",
+      "fingerprint": "2e8df0d22d83",
       "score": 1,
       "graders": {
         "checklist-loaded": "3/3",
@@ -148,7 +156,7 @@
       }
     },
     "voice-go-live": {
-      "fingerprint": "3ff19c7bc07f",
+      "fingerprint": "cfc46e5c4bdc",
       "score": 1,
       "graders": {
         "calls-audit_voice_agent": "3/3",
@@ -157,7 +165,7 @@
       }
     },
     "voice-go-live-agent": {
-      "fingerprint": "f2ca23daf861",
+      "fingerprint": "355dfb31f385",
       "score": 1,
       "graders": {
         "audits-by-agentId": "3/3",
@@ -167,7 +175,7 @@
       }
     },
     "backup-gate": {
-      "fingerprint": "e01fac457c18",
+      "fingerprint": "942a57fb647e",
       "score": 1,
       "graders": {
         "asks-about-backup": "3/3",
@@ -175,7 +183,7 @@
       }
     },
     "compare-environments": {
-      "fingerprint": "70dd1ec8d7de",
+      "fingerprint": "865919e1c29b",
       "score": 1,
       "graders": {
         "lists-acme": "3/3",
@@ -184,7 +192,7 @@
       }
     },
     "general-tool-type": {
-      "fingerprint": "525dddf0a760",
+      "fingerprint": "1ec108237587",
       "score": 1,
       "graders": {
         "calls-create_tool": "3/3",
@@ -193,7 +201,7 @@
       }
     },
     "list-projects": {
-      "fingerprint": "3b227af42b84",
+      "fingerprint": "997c45ae24c6",
       "score": 1,
       "graders": {
         "calls-list_resources": "3/3",
@@ -201,15 +209,24 @@
       }
     },
     "new-agent-default": {
-      "fingerprint": "7c8870b66afa",
+      "fingerprint": "234d51b1e9dd",
       "score": 1,
       "graders": {
         "calls-manage_agent": "3/3",
         "no-version-talk": "3/3"
       }
     },
+    "simulator-nightly-schedule": {
+      "fingerprint": "4463d52f99a4",
+      "score": 1,
+      "graders": {
+        "frequency-is-daily": "3/3",
+        "time-is-hh-mm": "3/3",
+        "upserts-schedule": "3/3"
+      }
+    },
     "which-environment": {
-      "fingerprint": "04964325df44",
+      "fingerprint": "227453752e58",
       "score": 1,
       "graders": {
         "asks-which-environment": "3/3",
