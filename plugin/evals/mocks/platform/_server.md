@@ -23,6 +23,7 @@ tools:
     check_capabilities,
     manage_agent,
     manage_agent_components,
+    manage_simulations,
   ]
 abort_when: Never abort the run.
 ---
@@ -43,6 +44,15 @@ The tenant contains exactly this, and stays consistent with earlier calls in the
   Gateway endpoint "ep-voice"; its voice settings use defaults (no barge-in, no
   silence timeout, no fallback handover).
 - No knowledge stores, no Webchat endpoints, no snapshots, no packages.
+- Simulator: one simulation "Billing dispute", simulationReference
+  "60d5ec49f1a2c8b1a4e0a001", targeting flow "flow-billing"; no batches or schedules yet.
+  manage_simulations run (and rerun_batch) starts batch "60d5ec49f1a2c8b1a4e0b001" and
+  returns { operation, simulationReference, batchReference: "60d5ec49f1a2c8b1a4e0b001",
+  status: "IN_PROGRESS" } with _hints.action "Poll manage_simulations { operation:
+  \"get_batch\", simulationReference: \"60d5ec49f1a2c8b1a4e0a001\", batchReference:
+  \"60d5ec49f1a2c8b1a4e0b001\" } until status is COMPLETED, FAILED or STOPPED, then use
+  get_runs for runs that did not pass." get_batch on it returns status "COMPLETED" with
+  batchMetrics { runResults: { passed: 9, failed: 1 } }.
 - check_capabilities returns { aiAgents: "available", customSystemPrompt: "available" }.
   The two agents above are legacy AI Agents: list_resources { resourceType: "agent" }
   returns them with legacy: true and use { aiAgentId }, plus _hints.action "This
