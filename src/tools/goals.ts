@@ -77,16 +77,18 @@ async function resolveTrackedGoal(
   name: string,
 ): Promise<{ goal?: TrackedGoal; result?: object }> {
   const body = await api.get(`${insightsBaseUrl}/v1.0/insights/goals-v2`, {
-    params: { projectId, limit: GOAL_PAGE_SIZE },
+    params: { projectId, filter: name.trim(), limit: GOAL_PAGE_SIZE },
   });
   const goals = trackedGoals(body);
   const wanted = name.trim().toLowerCase();
   const exact = goals.filter((g) => g.name.toLowerCase() === wanted);
-  if (exact.length === 1) return { goal: exact[0] };
-  const candidates =
-    exact.length > 1
-      ? exact
-      : goals.filter((g) => g.name.toLowerCase().includes(wanted));
+  const matches = exact.length
+    ? exact
+    : goals.filter((g) => g.name.toLowerCase().includes(wanted));
+  // Insights keeps one entry per saved version of a goal and filters a report
+  // by every entry with the same name, so any of them stands for the goal.
+  const byName = new Map(matches.map((g) => [g.name, g]));
+  const candidates = [...byName.values()];
   if (candidates.length === 1) return { goal: candidates[0] };
   if (candidates.length === 0) {
     return {

@@ -356,6 +356,32 @@ describe("manage_goals results", () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
+  it("treats saved versions of one goal as one goal", async () => {
+    const api = routedApi({
+      [`GET ${INSIGHTS}/v1.0/insights/goals-v2`]: () => ({
+        items: [
+          { _id: "v1", label: "Order refund" },
+          { _id: "v2", label: "Order refund" },
+          { _id: "v3", label: "Order refund (2)" },
+        ],
+      }),
+      [GENERATE]: () => ({ queryHash: "h3" }),
+      [report("h3")]: () => ({ status: "done", data: { total: 1 } }),
+    });
+    const res = await run(api, {
+      operation: "results",
+      report: "goalsCompletionOverview",
+      name: "Order refund",
+      ...RANGE,
+    });
+
+    expect(api.get.mock.calls[0][1]).toEqual({
+      params: { projectId: P, filter: "Order refund", limit: 100 },
+    });
+    expect(api.post.mock.calls[0][1].filters.at(-1).values).toEqual(["v2"]);
+    expect(res.goal).toBe("Order refund");
+  });
+
   it("hands back the queryHash while the report is pending", async () => {
     const api = routedApi({
       [GENERATE]: () => ({ queryHash: "h3" }),
