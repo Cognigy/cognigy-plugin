@@ -43,7 +43,7 @@ describe("create_tool – HTTP tool path", () => {
       put: jest.fn(),
     } as any;
     h = new ToolHandlers(api, "https://endpoint-trial.cognigy.ai");
-    (h as any).backupDeclinedForProject.add(PROJECT_FOR_GATE);
+    (h as any).snapshots().gate.declined.add(PROJECT_FOR_GATE);
   });
 
   function mockFlowWithJobNode() {
@@ -429,7 +429,7 @@ describe("update_tool – HTTP child-node resolution", () => {
       put: jest.fn(),
     } as any;
     h = new ToolHandlers(api, "https://endpoint-trial.cognigy.ai");
-    (h as any).backupDeclinedForProject.add(PROJECT_FOR_GATE);
+    (h as any).snapshots().gate.declined.add(PROJECT_FOR_GATE);
   });
 
   // Real /chart/nodes responses do NOT include parentId on nodes — the tree

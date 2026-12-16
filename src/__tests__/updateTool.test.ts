@@ -39,7 +39,7 @@ describe("update_tool", () => {
       "https://endpoint-trial.cognigy.ai",
       "https://webchat-trial.cognigy.ai",
     );
-    (h as any).backupDeclinedForProject.add(PROJECT_FOR_GATE);
+    (h as any).snapshots().gate.declined.add(PROJECT_FOR_GATE);
   });
 
   function mockAgentWithFlow() {

@@ -1,3 +1,4 @@
+import { definition as snapshotsDefinition } from "../domains/snapshots/tool.js";
 // The audit_event filter enums are advertised straight from the Zod schemas'
 // constants: two hand-kept copies would drift the moment the platform grows a
 // new actor value, and the LLM would then be offered a value Zod rejects (or
@@ -2061,84 +2062,8 @@ export const tools: ToolDefinition[] = [
   },
 
   // 17. manage_snapshots
-  {
-    name: "manage_snapshots",
-    description:
-      "Create, list, restore and delete Cognigy Snapshots: immutable, project-wide backups that let agent changes be rolled back. Operations: list (flags plugin-created backups and the count against the snapshot limit), create (waits for the task), restore (returns a preflight report until confirm is true), delete (plugin-created '[AI Backup]' snapshots only, never human ones), decline (record that the user refused a backup for this project), read_task. Restore deletes and recreates every resource in the project, changes all ids, and does not cover Endpoints or Knowledge AI. This is also the tool to call when another tool returns backup_not_offered. Error results such as snapshot_limit_reached or task_status_unknown carry the next step in their hints.",
-    annotations: {
-      title: "Manage Snapshots",
-      readOnlyHint: false,
-      destructiveHint: true,
-      idempotentHint: false,
-      openWorldHint: true,
-    },
-    inputSchema: {
-      type: "object",
-      properties: {
-        operation: {
-          type: "string",
-          enum: ["list", "create", "restore", "delete", "decline", "read_task"],
-          description: "Snapshot operation to perform.",
-        },
-        projectId: {
-          type: "string",
-          description:
-            "24-char hex project ID the snapshot belongs to. Required for every operation.",
-        },
-        snapshotId: {
-          type: "string",
-          description:
-            "24-char hex snapshot ID. Required for restore and delete. Must belong to projectId.",
-        },
-        limit: {
-          type: "integer",
-          minimum: 1,
-          maximum: 100,
-          description:
-            "For list: how many snapshots to return (default 100). The reported count, atLimit and oldestDeletableBackup always describe the whole project, never just this page.",
-        },
-        skip: {
-          type: "integer",
-          minimum: 0,
-          description: "For list: how many snapshots to skip (default 0).",
-        },
-        taskId: {
-          type: "string",
-          description: "24-char hex task ID. Required for read_task.",
-        },
-        label: {
-          type: "string",
-          minLength: 1,
-          maxLength: 120,
-          description:
-            'Optional short label describing why the backup was taken, e.g. "pre-persona-update". Used inside the generated name; do NOT pass a full snapshot name.',
-        },
-        confirmDeleteOldest: {
-          type: "boolean",
-          description:
-            "For create at the snapshot limit: when true, delete the OLDEST plugin-created backup to free a slot, then create. Set this only after the user has explicitly agreed. Default: false.",
-        },
-        confirm: {
-          type: "boolean",
-          description:
-            "For restore: when true, actually perform the destructive restore. When false or omitted, restore only returns a preflight report and changes nothing. Set this only after the user has seen the preflight and agreed. Default: false.",
-        },
-        waitForCompletion: {
-          type: "boolean",
-          description:
-            "When true (default), wait for the create/restore/delete task to finish.",
-        },
-        timeoutMs: {
-          type: "integer",
-          minimum: 1000,
-          maximum: 3600000,
-          description:
-            "Task polling timeout in milliseconds (1000-3600000). Default: 600000. For create it is the budget for the WHOLE call, including any deletion needed to free a slot.",
-        },
-      },
-      required: ["operation", "projectId"],
-    },
-  },
+  // Generated from the packages monorepo (domains/project-snapshots). Edit the spec, not this tool.
+  snapshotsDefinition as ToolDefinition,
   // 18. manage_a2a_server
   {
     name: "manage_a2a_server",

@@ -35,7 +35,7 @@ const answerBackupGate = (handlers: ToolHandlers) => {
   // The answer is recorded per project; suites that touch a different project
   // still pass, because a call whose project cannot be determined falls back to
   // "answered anywhere this session".
-  (handlers as any).backupDeclinedForProject.add(ID.project);
+  (handlers as any).snapshots().gate.declined.add(ID.project);
 };
 
 describe("ToolHandlers v2", () => {

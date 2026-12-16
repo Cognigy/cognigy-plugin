@@ -19,7 +19,7 @@ const ID = {
 };
 
 const answerBackupGate = (handlers: ToolHandlers) => {
-  (handlers as any).backupDeclinedForProject.add(ID.project);
+  (handlers as any).snapshots().gate.declined.add(ID.project);
 };
 
 describe("LLM Prompt node support", () => {
