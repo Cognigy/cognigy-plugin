@@ -12,6 +12,7 @@ import {
   SIMULATOR_DASHBOARD_SECTIONS,
   SIMULATOR_DRAFT_FIELDS,
   SIMULATOR_SCHEDULE_FREQUENCIES,
+  GOAL_REPORTS,
 } from "../schemas/tools.js";
 
 export interface ToolDefinition {
@@ -2587,7 +2588,7 @@ export const tools: ToolDefinition[] = [
           minItems: 1,
           maxItems: 10,
           description:
-            "Required like persona. { type: 'text', params: { name, text } } or { type: 'goalCompleted', params: { name, referenceId } }, referenceId a goal UUID only the user provides.",
+            "Required like persona. { type: 'text', params: { name, text } } or { type: 'goalCompleted', params: { name, referenceId } }, referenceId a goal's UUID from manage_goals.",
           items: {
             type: "object",
             properties: {
@@ -2705,6 +2706,79 @@ export const tools: ToolDefinition[] = [
           type: "boolean",
           description:
             "delete, stop_batch: true deletes or stops; omitted returns a preflight.",
+        },
+      },
+      required: ["operation", "projectId"],
+    },
+  },
+  // Goals: definitions (service-api) and results (Insights reports).
+  {
+    name: "manage_goals",
+    description:
+      "Manage a project's Goals and read their results. A goal is a business outcome with ordered steps (one start, one completion); Track Goal flow nodes record when a conversation reaches a step. Operations: list (names, optional name filter), get (with steps), create, update (steps replace the whole list), delete (a preflight until confirm is true; permanent); results reads an Insights goal report for a time range, optionally for one goal by name (PostgreSQL Insights only). Follow the goals skill.",
+    annotations: {
+      title: "Manage Goals",
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        operation: {
+          type: "string",
+          enum: ["list", "get", "create", "update", "delete", "results"],
+        },
+        projectId: { type: "string", description: "24-char hex project ID." },
+        goalId: {
+          type: "string",
+          description: "24-char hex goal id. Required for get, update, delete.",
+        },
+        name: {
+          type: "string",
+          description:
+            "Goal name: required for create, optional for update; list and results: the goal to match (case-insensitive).",
+        },
+        description: { type: "string" },
+        steps: {
+          type: "array",
+          description:
+            "create, update: every step, in order. Keep each existing step's id on update; a step left out is removed.",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              name: { type: "string" },
+              description: { type: "string" },
+              type: { type: "string", enum: ["start", "completion"] },
+              order: { type: "integer", minimum: 0 },
+              metrics: {
+                type: "array",
+                description:
+                  "{ name, description, type: currency|duration|revenue, value }",
+                items: { type: "object" },
+              },
+            },
+            required: ["name"],
+          },
+        },
+        confirm: {
+          type: "boolean",
+          description: "delete: true deletes; omitted returns a preflight.",
+        },
+        report: { type: "string", enum: [...GOAL_REPORTS] },
+        from: {
+          type: "string",
+          description: "results: range start, ISO 8601 date-time.",
+        },
+        to: {
+          type: "string",
+          description: "results: range end, ISO 8601 date-time.",
+        },
+        queryHash: {
+          type: "string",
+          description: "results: load a report an earlier call left pending.",
         },
       },
       required: ["operation", "projectId"],

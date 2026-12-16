@@ -52,6 +52,7 @@ export function buildRuntime(config: Config): Runtime {
       config.webchatBaseUrl,
       config.staticFilesBaseUrl,
       agentsV2BaseUrl(config.apiBaseUrl),
+      config.insightsBaseUrl,
     ),
   };
 }

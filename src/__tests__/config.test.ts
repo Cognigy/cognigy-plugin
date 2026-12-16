@@ -80,6 +80,26 @@ describe("loadConfig", () => {
     expect(config.webchatBaseUrl).toBe("https://webchat-trial.cognigy.ai");
   });
 
+  it("derives the Insights URL from the API URL, local cluster included", () => {
+    process.env.COGNIGY_API_KEY = "test-key";
+    delete process.env.COGNIGY_INSIGHTS_BASE_URL;
+    process.env.COGNIGY_API_BASE_URL = "https://api-trial.cognigy.ai";
+    expect(loadConfig().insightsBaseUrl).toBe(
+      "https://insights-api-trial.cognigy.ai",
+    );
+    process.env.COGNIGY_API_BASE_URL = "http://api.test";
+    expect(loadConfig().insightsBaseUrl).toBe("http://insights-api.test");
+  });
+
+  it("leaves the Insights URL empty when it cannot be derived, unless overridden", () => {
+    process.env.COGNIGY_API_KEY = "test-key";
+    process.env.COGNIGY_API_BASE_URL = "https://cognigy.example.com";
+    delete process.env.COGNIGY_INSIGHTS_BASE_URL;
+    expect(loadConfig().insightsBaseUrl).toBe("");
+    process.env.COGNIGY_INSIGHTS_BASE_URL = "https://insights.example.com";
+    expect(loadConfig().insightsBaseUrl).toBe("https://insights.example.com");
+  });
+
   it("derives endpoint/static/webchat URLs from a tenant host with a prefixed api- segment", () => {
     process.env.COGNIGY_API_BASE_URL = "https://cognigy-api-na1.nicecxone.com";
     process.env.COGNIGY_API_KEY = "test-key";

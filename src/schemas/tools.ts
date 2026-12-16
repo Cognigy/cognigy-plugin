@@ -1530,3 +1530,91 @@ export const manageSimulationsSchema = z.discriminatedUnion("operation", [
 ]);
 
 export type ManageSimulationsInput = z.infer<typeof manageSimulationsSchema>;
+
+// ---------------------------------------------------------------------------
+// manage_goals: goal definitions (service-api) and goal results (Insights)
+// ---------------------------------------------------------------------------
+
+/** service-insights-api's goal report queries (PostgreSQL Insights). */
+export const GOAL_REPORTS = [
+  "goalsCompletionOverview",
+  "goalsPerformanceOverview",
+  "goalsPerformanceTotal",
+  "topGoals",
+  "numberOfGoalsHit",
+  "goalsMoneySaved",
+  "goalsTimeSaved",
+  "goalsRevenueEarned",
+  "goalsMoneySavedPerGoal",
+  "goalsTimeSavedPerGoal",
+  "goalsRevenueEarnedPerGoal",
+] as const;
+
+const goalStepSchema = z.object({
+  id: idSchema.optional(),
+  name: z.string().min(1),
+  description: z.string().optional(),
+  type: z.enum(["start", "completion"]).optional(),
+  order: z.number().int().min(0).optional(),
+  metrics: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        description: z.string(),
+        type: z.enum(["currency", "duration", "revenue"]).optional(),
+        value: z.number().optional(),
+      }),
+    )
+    .optional(),
+});
+
+export const manageGoalsSchema = z.discriminatedUnion("operation", [
+  z.object({
+    operation: z.literal("list"),
+    projectId: idSchema,
+    name: z.string().min(1).optional(),
+  }),
+  z.object({
+    operation: z.literal("get"),
+    projectId: idSchema,
+    goalId: idSchema,
+  }),
+  z.object({
+    operation: z.literal("create"),
+    projectId: idSchema,
+    name: z.string().min(1),
+    description: z.string().optional(),
+    steps: z.array(goalStepSchema).optional(),
+  }),
+  z.object({
+    operation: z.literal("update"),
+    projectId: idSchema,
+    goalId: idSchema,
+    name: z.string().min(1).optional(),
+    description: z.string().optional(),
+    steps: z.array(goalStepSchema).optional(),
+  }),
+  z.object({
+    operation: z.literal("delete"),
+    projectId: idSchema,
+    goalId: idSchema,
+    confirm: z.boolean().optional(),
+  }),
+  z
+    .object({
+      operation: z.literal("results"),
+      projectId: idSchema,
+      report: z.enum(GOAL_REPORTS).optional(),
+      from: z.string().datetime({ offset: true }).optional(),
+      to: z.string().datetime({ offset: true }).optional(),
+      name: z.string().min(1).optional(),
+      queryHash: z.string().min(1).optional(),
+    })
+    .refine((d) => !!d.queryHash || (!!d.report && !!d.from && !!d.to), {
+      message:
+        "results needs report, from and to, or the queryHash of a pending report.",
+      path: ["report"],
+    }),
+]);
+
+export type ManageGoalsInput = z.infer<typeof manageGoalsSchema>;

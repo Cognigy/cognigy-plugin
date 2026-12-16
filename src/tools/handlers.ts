@@ -64,6 +64,7 @@ import {
   resolveLocaleReferenceId,
 } from "./agentsV2.js";
 import { manageSimulations } from "./simulator.js";
+import { manageGoals } from "./goals.js";
 import { expandHome } from "../utils/localInputFile.js";
 import {
   evaluateAgentChecks,
@@ -1191,6 +1192,8 @@ export const BACKUP_WORTHY_TOOLS = new Set([
   // snapshots too. Creating one is not a change to an existing agent.
   "manage_agent",
   "manage_agent_components",
+  // Goals are in snapshots. Only update and a confirmed delete change one.
+  "manage_goals",
 ]);
 
 export class TaskFailedError extends Error {
@@ -1314,6 +1317,7 @@ export class ToolHandlers {
     manage_settings: schemas.manageSettingsSchema,
     manage_agent: schemas.manageAgentSchema,
     manage_agent_components: schemas.manageAgentComponentsSchema,
+    manage_goals: schemas.manageGoalsSchema,
   };
 
   /** Operations on multi-operation tools above that only READ. */
@@ -1354,6 +1358,12 @@ export class ToolHandlers {
     }
 
     const operation = args?.operation;
+    if (toolName === "manage_goals") {
+      return (
+        operation === "update" ||
+        (operation === "delete" && args?.confirm === true)
+      );
+    }
     // A new AI Agent or Flow, or a skill/tool not yet attached to one,
     // changes no existing agent.
     if (
@@ -1453,6 +1463,8 @@ export class ToolHandlers {
     private staticFilesBaseUrl: string = "",
     /** AI Agents: `https://api-<host>` (service-agents root). */
     private agentsV2BaseUrl: string = "",
+    /** service-insights-api; empty when it could not be derived. */
+    private insightsBaseUrl: string = "",
   ) {}
 
   private sanitizeArgs(args: Record<string, any>): Record<string, any> {
@@ -10277,6 +10289,14 @@ export class ToolHandlers {
   }
 
   // =========================================================================
+  // manage_goals: goals through service-api, their results through Insights.
+  // =========================================================================
+  async handleManageGoals(args: any): Promise<any> {
+    const data = schemas.manageGoalsSchema.parse(args);
+    return manageGoals(this.apiClient, this.insightsBaseUrl, data);
+  }
+
+  // =========================================================================
   // Main dispatcher
   // =========================================================================
   async handleToolCall(toolName: string, args: any): Promise<any> {
@@ -10373,6 +10393,9 @@ export class ToolHandlers {
           break;
         case "manage_simulations":
           result = await this.handleManageSimulations(args);
+          break;
+        case "manage_goals":
+          result = await this.handleManageGoals(args);
           break;
         default:
           throw new Error(`Unknown tool: ${toolName}`);

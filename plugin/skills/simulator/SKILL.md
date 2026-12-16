@@ -23,8 +23,8 @@ The Simulator tests an agent with automated conversations. Everything here goes 
   id** (`flowId`). Get both from `list_resources { resourceType: 'flow' | 'agent' }`.
 - `agentReferenceId` is the `referenceId` of an AI Agent (not a legacy one). A legacy AI
   Agent is tested through its Flow: use that Flow's ids.
-- Evaluation profile ids and goal ids (for `goalCompleted` criteria) cannot be looked up
-  with this plugin. Use only ids the user gives you.
+- Evaluation profile ids cannot be looked up with this plugin: use only ids the user gives
+  you. A `goalCompleted` criterion takes the goal's `referenceId` from `manage_goals list`.
 - Talk about simulations, batches and runs by name. Show an id only when the user asks.
 
 ## Find the simulation the user means
@@ -78,7 +78,7 @@ Success criteria:
 ```json
 [
   { "type": "text", "params": { "name": "Confirmation", "text": "The user receives a booking confirmation" } },
-  { "type": "goalCompleted", "params": { "name": "Booked", "referenceId": "<goal id the user gave you>" } }
+  { "type": "goalCompleted", "params": { "name": "Booked", "referenceId": "<the goal's referenceId>" } }
 ]
 ```
 

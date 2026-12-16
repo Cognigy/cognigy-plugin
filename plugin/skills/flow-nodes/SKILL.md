@@ -188,6 +188,31 @@ Reports the workflow outcome to CXone Agent Copilot. Without it Copilot never le
 
 ---
 
+### trackGoal - Track Goal
+
+Category: data (only available where Goals is enabled)
+
+Records that the conversation reached one or more steps of a goal, for the Goals reports in Insights. Get the ids with `manage_goals get`; the goals skill says where to place the node.
+
+**Config:**
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| goal | object | Yes | `{ goalReferenceId, stepIds }`: the goal's `referenceId` (UUID, not its `id`) and the `id`s of the steps reached here |
+
+```json
+{
+  "operation": "create",
+  "flowId": "<flowId>",
+  "parentNodeId": "<precedingNodeId>",
+  "mode": "append",
+  "nodeType": "trackGoal",
+  "label": "Track Refund Requested",
+  "config": { "goal": { "goalReferenceId": "<goal referenceId>", "stepIds": ["<step id>"] } }
+}
+```
+
+---
+
 ### question — Ask Question
 
 Category: message

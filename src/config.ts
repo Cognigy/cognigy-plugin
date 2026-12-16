@@ -12,6 +12,8 @@ export interface Config {
   endpointBaseUrl: string;
   webchatBaseUrl: string;
   staticFilesBaseUrl: string;
+  /** service-insights-api, for goal results. */
+  insightsBaseUrl: string;
   apiKey: string;
   serverName: string;
   serverVersion: string;
@@ -122,6 +124,14 @@ function deriveEndpointBaseUrl(apiBaseUrl: string): string {
  */
 function deriveStaticFilesBaseUrl(apiBaseUrl: string): string {
   return deriveHostBaseUrl(apiBaseUrl, "static");
+}
+
+/**
+ * Derive the Insights API base URL from the API base URL.
+ * Pattern: https://api-{env}.cognigy.ai -> https://insights-api-{env}.cognigy.ai
+ */
+function deriveInsightsBaseUrl(apiBaseUrl: string): string {
+  return deriveHostBaseUrl(apiBaseUrl, "insights-api");
 }
 
 /**
@@ -243,6 +253,9 @@ export function loadConfig(): Config {
     staticFilesBaseUrl:
       usableEnv(process.env.COGNIGY_STATIC_FILES_BASE_URL) ||
       fileConfig.COGNIGY_STATIC_FILES_BASE_URL,
+    insightsBaseUrl:
+      usableEnv(process.env.COGNIGY_INSIGHTS_BASE_URL) ||
+      fileConfig.COGNIGY_INSIGHTS_BASE_URL,
   });
 }
 
@@ -269,6 +282,7 @@ interface HostOverrides {
   endpointBaseUrl?: string;
   webchatBaseUrl?: string;
   staticFilesBaseUrl?: string;
+  insightsBaseUrl?: string;
 }
 
 /** Everything `loadConfig` and `loadConfigForEnvironment` have in common. */
@@ -293,6 +307,14 @@ function buildConfig(
     hostOverrides.staticFilesBaseUrl ||
     deriveStaticFilesBaseUrl(normalizedApiBaseUrl);
 
+  // Unlike the hosts above, no fallback to the API host: goal results then
+  // report that Insights is unavailable instead of calling service-api.
+  const insightsBaseUrl =
+    hostOverrides.insightsBaseUrl ||
+    (hostDerivationFailed(normalizedApiBaseUrl)
+      ? ""
+      : deriveInsightsBaseUrl(normalizedApiBaseUrl));
+
   // Without a recognisable "api" segment every derived URL silently equals
   // the API URL, and the first symptom is talk_to_agent posting endpoint
   // traffic at service-api. Say so at boot, once, where the MCP log shows it.
@@ -312,6 +334,7 @@ function buildConfig(
     endpointBaseUrl,
     webchatBaseUrl,
     staticFilesBaseUrl,
+    insightsBaseUrl,
     apiKey,
     serverName: process.env.MCP_SERVER_NAME || "cognigy-api-mcp",
     serverVersion: process.env.MCP_SERVER_VERSION || PACKAGE_VERSION,

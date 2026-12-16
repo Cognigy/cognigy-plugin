@@ -376,6 +376,17 @@ export const NODE_REGISTRY: Record<string, NodeRegistryEntry> = {
     allowedConfigValues: { status: ["Complete", "Failed"] },
   },
 
+  trackGoal: {
+    type: "trackGoal",
+    extension: "@cognigy/basic-nodes",
+    category: "data",
+    summary:
+      "Track Goal: records that the conversation reached steps of a goal, for the Goals reports in Insights. config.goal = { goalReferenceId: the goal's referenceId, stepIds: [step ids] } from manage_goals get. Only where Goals is enabled.",
+    placement: "flow",
+    configKeys: ["goal"],
+    requiredConfigKeys: ["goal"],
+  },
+
   setSessionConfig: {
     type: "setSessionConfig",
     extension: "@cognigy/voicegateway2",

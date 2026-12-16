@@ -1,0 +1,417 @@
+import { describe, it, expect, jest, beforeEach } from "@jest/globals";
+import { ToolHandlers } from "../tools/handlers.js";
+import { manageGoalsSchema } from "../schemas/tools.js";
+import { goalReportPolling } from "../tools/goals.js";
+import { getNodeEntry } from "../tools/nodeRegistry.js";
+
+const ORIGIN = "https://api-trial.cognigy.ai";
+const INSIGHTS = "https://insights-api-trial.cognigy.ai";
+const P = "507f1f77bcf86cd799439011";
+const GOAL_ID = "60d5ec49f1a2c8b1a4e0f001";
+const STEP_ID = "60d5ec49f1a2c8b1a4e0f002";
+const GOAL = {
+  _id: GOAL_ID,
+  referenceId: "11111111-1111-4111-8111-111111111111",
+  name: "Order refund",
+  description: "Refunds",
+  version: "1",
+  createdBy: "u1",
+  lastChangedBy: "u1",
+  steps: [{ _id: STEP_ID, name: "Refund requested", type: "start", order: 0 }],
+};
+const RANGE = {
+  from: "2026-12-01T00:00:00.000Z",
+  to: "2026-12-08T00:00:00.000Z",
+};
+
+const httpError = (status: number, url: string) =>
+  Object.assign(new Error(`HTTP ${status}`), { status, url });
+
+type Route = (body?: any, config?: any) => any;
+
+/** An API mock routed by "METHOD url". */
+function routedApi(routes: Record<string, Route>) {
+  const call =
+    (method: string) =>
+    async (url: string, a?: any, b?: any): Promise<any> => {
+      const route = routes[`${method} ${url}`];
+      if (!route) throw new Error(`unexpected ${method} ${url}`);
+      return method === "GET" || method === "DELETE"
+        ? route(undefined, a)
+        : route(a, b);
+    };
+  return {
+    get: jest.fn(call("GET")),
+    post: jest.fn(call("POST")),
+    patch: jest.fn(call("PATCH")),
+    delete: jest.fn(call("DELETE")),
+  } as any;
+}
+
+const handlersFor = (api: any, insights = INSIGHTS) =>
+  new ToolHandlers(api, "", "", "", ORIGIN, insights);
+
+const run = (api: any, args: Record<string, unknown>, h = handlersFor(api)) =>
+  h.handleToolCall("manage_goals", { projectId: P, ...args });
+
+/** A handler whose user already declined the backup for P. */
+async function declined(api: any) {
+  const h = handlersFor(api);
+  await h.handleToolCall("manage_snapshots", {
+    operation: "decline",
+    projectId: P,
+  });
+  return h;
+}
+
+describe("manage_goals schema", () => {
+  const parse = (args: Record<string, unknown>) =>
+    manageGoalsSchema.safeParse({ projectId: P, ...args });
+
+  it("accepts each operation", () => {
+    for (const args of [
+      { operation: "list" },
+      { operation: "get", goalId: GOAL_ID },
+      { operation: "create", name: "Order refund", steps: [{ name: "A" }] },
+      { operation: "update", goalId: GOAL_ID, name: "Refunds" },
+      { operation: "delete", goalId: GOAL_ID, confirm: true },
+      { operation: "results", report: "topGoals", ...RANGE },
+      { operation: "results", queryHash: "h1" },
+    ]) {
+      expect(parse(args).success).toBe(true);
+    }
+  });
+
+  it("rejects missing and malformed values", () => {
+    expect(parse({ operation: "create" }).success).toBe(false);
+    expect(parse({ operation: "get", goalId: GOAL.referenceId }).success).toBe(
+      false,
+    );
+    expect(
+      parse({
+        operation: "create",
+        name: "x",
+        steps: [{ name: "A", type: "middle" }],
+      }).success,
+    ).toBe(false);
+    expect(parse({ operation: "results", report: "topGoals" }).success).toBe(
+      false,
+    );
+    expect(
+      parse({ operation: "results", report: "sessions", ...RANGE }).success,
+    ).toBe(false);
+    expect(
+      parse({
+        operation: "results",
+        report: "topGoals",
+        from: "last week",
+        to: RANGE.to,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects an invalid call without any HTTP request", async () => {
+    const api = routedApi({});
+    await expect(
+      run(api, { operation: "get", goalId: "nope" }),
+    ).rejects.toThrow(/24-char hex/);
+    expect(api.get).not.toHaveBeenCalled();
+  });
+});
+
+describe("manage_goals", () => {
+  beforeEach(() => {
+    goalReportPolling.attempts = 3;
+    goalReportPolling.sleep = async () => undefined;
+  });
+
+  it("lists goals filtered by name, without internal fields", async () => {
+    const api = routedApi({
+      "GET /v2.0/goals": () => ({
+        items: [GOAL, { ...GOAL, _id: "c".repeat(24), name: "Book a table" }],
+        nextCursor: null,
+      }),
+    });
+    const res = await run(api, { operation: "list", name: "refund" });
+
+    expect(api.get.mock.calls[0][1]).toEqual({
+      params: { projectId: P, limit: 100 },
+    });
+    expect(res.goals).toEqual([
+      {
+        id: GOAL_ID,
+        referenceId: GOAL.referenceId,
+        name: "Order refund",
+        description: "Refunds",
+      },
+    ]);
+    expect(res._hints).toBeUndefined();
+  });
+
+  it("warns when the project has more goals than one page", async () => {
+    const api = routedApi({
+      "GET /v2.0/goals": () => ({ items: [GOAL], nextCursor: "n" }),
+    });
+    const res = await run(api, { operation: "list" });
+    expect(res._hints.warning).toMatch(/first 100/);
+  });
+
+  it("gets a goal with step ids for a Track Goal node", async () => {
+    const api = routedApi({ [`GET /v2.0/goals/${GOAL_ID}`]: () => GOAL });
+    const res = await run(api, { operation: "get", goalId: GOAL_ID });
+
+    expect(res.referenceId).toBe(GOAL.referenceId);
+    expect(res.steps[0]).toMatchObject({ id: STEP_ID, type: "start" });
+    expect(res.createdBy).toBeUndefined();
+  });
+
+  it("creates a goal, sending step ids as _id and without retrying", async () => {
+    const api = routedApi({ "POST /v2.0/goals": () => GOAL });
+    const steps = [{ name: "Refund requested", type: "start" }];
+    const res = await run(api, {
+      operation: "create",
+      name: "Order refund",
+      steps,
+    });
+
+    expect(api.post).toHaveBeenCalledWith(
+      "/v2.0/goals",
+      { projectId: P, name: "Order refund", steps },
+      { noRetry: true },
+    );
+    expect(res.id).toBe(GOAL_ID);
+  });
+
+  it("holds the first update for the backup offer", async () => {
+    const api = routedApi({});
+    const res = await run(api, {
+      operation: "update",
+      goalId: GOAL_ID,
+      name: "Refunds",
+    });
+    expect(res.error).toBe("backup_not_offered");
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+
+  it("updates only the fields given and returns the goal as stored", async () => {
+    const api = routedApi({
+      [`PATCH /v2.0/goals/${GOAL_ID}`]: () => ({}),
+      [`GET /v2.0/goals/${GOAL_ID}`]: () => ({ ...GOAL, name: "Refunds" }),
+    });
+    const res = await run(
+      api,
+      {
+        operation: "update",
+        goalId: GOAL_ID,
+        name: "Refunds",
+        steps: [{ id: STEP_ID, name: "Refund requested", type: "start" }],
+      },
+      await declined(api),
+    );
+
+    expect(api.patch).toHaveBeenCalledWith(
+      `/v2.0/goals/${GOAL_ID}`,
+      {
+        name: "Refunds",
+        steps: [{ _id: STEP_ID, name: "Refund requested", type: "start" }],
+      },
+      { params: { projectId: P }, noRetry: true },
+    );
+    expect(res.name).toBe("Refunds");
+  });
+
+  it("returns a delete preflight without confirm and deletes nothing", async () => {
+    const api = routedApi({ [`GET /v2.0/goals/${GOAL_ID}`]: () => GOAL });
+    const res = await run(api, { operation: "delete", goalId: GOAL_ID });
+
+    expect(res).toMatchObject({ deleted: false, name: "Order refund" });
+    expect(res._hints.action).toMatch(/confirm: true/);
+    expect(api.delete).not.toHaveBeenCalled();
+  });
+
+  it("deletes with confirm: true", async () => {
+    const api = routedApi({
+      [`DELETE /v2.0/goals/${GOAL_ID}`]: () => undefined,
+    });
+    const res = await run(
+      api,
+      { operation: "delete", goalId: GOAL_ID, confirm: true },
+      await declined(api),
+    );
+    expect(res).toEqual({
+      operation: "delete",
+      goalId: GOAL_ID,
+      deleted: true,
+    });
+  });
+
+  it("answers no access instead of a raw 403", async () => {
+    const api = routedApi({
+      [`GET /v2.0/goals/${GOAL_ID}`]: () => {
+        throw httpError(403, `/v2.0/goals/${GOAL_ID}`);
+      },
+    });
+    const res = await run(api, { operation: "get", goalId: GOAL_ID });
+    expect(res.error).toBe("goals_forbidden");
+  });
+
+  it("says when a goal does not exist", async () => {
+    const api = routedApi({
+      [`GET /v2.0/goals/${GOAL_ID}`]: () => {
+        throw httpError(404, `/v2.0/goals/${GOAL_ID}`);
+      },
+    });
+    const res = await run(api, { operation: "get", goalId: GOAL_ID });
+    expect(res.error).toBe("goal_not_found");
+  });
+});
+
+describe("manage_goals results", () => {
+  const GENERATE = `POST ${INSIGHTS}/v2.0/insights/reports/generate`;
+  const report = (hash: string) =>
+    `GET ${INSIGHTS}/v2.0/insights/reports/${hash}`;
+
+  beforeEach(() => {
+    goalReportPolling.attempts = 3;
+    goalReportPolling.sleep = async () => undefined;
+  });
+
+  it("generates the report for the range and polls until done", async () => {
+    let polls = 0;
+    const api = routedApi({
+      [GENERATE]: () => ({ queryHash: "h1" }),
+      [report("h1")]: () =>
+        ++polls < 2
+          ? { status: "pending" }
+          : { status: "done", data: [{ completedRate: 40 }] },
+    });
+    const res = await run(api, {
+      operation: "results",
+      report: "goalsCompletionOverview",
+      ...RANGE,
+    });
+
+    expect(api.post.mock.calls[0][1]).toEqual({
+      query: "goalsCompletionOverview",
+      projectId: P,
+      filters: [
+        { field: "timestamp", operator: "gte", values: [RANGE.from] },
+        { field: "timestamp", operator: "lte", values: [RANGE.to] },
+      ],
+    });
+    expect(api.get.mock.calls.at(-1)[1]).toEqual({ params: { projectId: P } });
+    expect(res).toEqual({
+      operation: "results",
+      queryHash: "h1",
+      result: [{ completedRate: 40 }],
+    });
+  });
+
+  it("limits the report to one goal found by name", async () => {
+    const api = routedApi({
+      [`GET ${INSIGHTS}/v1.0/insights/goals-v2`]: () => ({
+        items: [
+          { _id: "g1", label: "Order refund" },
+          { _id: "g2", label: "Book a table" },
+        ],
+      }),
+      [GENERATE]: () => ({ queryHash: "h2" }),
+      [report("h2")]: () => ({ status: "done", data: { total: 3 } }),
+    });
+    const res = await run(api, {
+      operation: "results",
+      report: "goalsPerformanceTotal",
+      name: "order refund",
+      ...RANGE,
+    });
+
+    expect(api.post.mock.calls[0][1].filters.at(-1)).toEqual({
+      field: "goalV2Id",
+      operator: "equals",
+      values: ["g1"],
+    });
+    expect(res.goal).toBe("Order refund");
+  });
+
+  it("asks instead of guessing when several goals match", async () => {
+    const api = routedApi({
+      [`GET ${INSIGHTS}/v1.0/insights/goals-v2`]: () => ({
+        _embedded: {
+          goals: [
+            { goalId: "g1", name: "Refund A" },
+            { goalId: "g2", name: "Refund B" },
+          ],
+        },
+      }),
+    });
+    const res = await run(api, {
+      operation: "results",
+      report: "topGoals",
+      name: "refund",
+      ...RANGE,
+    });
+
+    expect(res.error).toBe("goal_name_ambiguous");
+    expect(res.candidates).toEqual(["Refund A", "Refund B"]);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("hands back the queryHash while the report is pending", async () => {
+    const api = routedApi({
+      [GENERATE]: () => ({ queryHash: "h3" }),
+      [report("h3")]: () => ({ status: "pending" }),
+    });
+    const res = await run(api, {
+      operation: "results",
+      report: "topGoals",
+      ...RANGE,
+    });
+
+    expect(res).toMatchObject({ queryHash: "h3", status: "pending" });
+    expect(res._hints.action).toMatch(/h3/);
+  });
+
+  it("loads a pending report by queryHash without starting another", async () => {
+    const api = routedApi({
+      [report("h4")]: () => ({ status: "done", data: [] }),
+    });
+    const res = await run(api, { operation: "results", queryHash: "h4" });
+
+    expect(res.result).toEqual([]);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("says goal reports are unavailable when Insights has no such route", async () => {
+    const api = routedApi({
+      [GENERATE]: () => {
+        throw httpError(404, `${INSIGHTS}/v2.0/insights/reports/generate`);
+      },
+    });
+    const res = await run(api, {
+      operation: "results",
+      report: "topGoals",
+      ...RANGE,
+    });
+    expect(res.error).toBe("goal_results_unavailable");
+  });
+
+  it("says goal results are unavailable when no Insights host is known", async () => {
+    const api = routedApi({});
+    const res = await run(
+      api,
+      { operation: "results", report: "topGoals", ...RANGE },
+      handlersFor(api, ""),
+    );
+    expect(res.error).toBe("goal_results_unavailable");
+    expect(api.post).not.toHaveBeenCalled();
+  });
+});
+
+describe("Track Goal node", () => {
+  it("is in the flow node registry with its goal config", () => {
+    expect(getNodeEntry("trackGoal")).toMatchObject({
+      type: "trackGoal",
+      requiredConfigKeys: ["goal"],
+    });
+  });
+});

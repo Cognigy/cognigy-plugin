@@ -1,0 +1,73 @@
+---
+name: goals
+description: "Use when the user wants to work with Goals in a Cognigy project: list, create, edit, rename or delete goals and their steps (start step, completion step, metrics such as money saved, time saved or revenue earned), track a goal or a goal step in a Flow with a Track Goal node, or see how goals performed: goal completion rate, goal performance, top goals, goals hit, money saved, time saved, revenue earned, over a time range. Also for business outcomes, KPIs or conversions tracked as goals. Not for Simulator success criteria (simulator skill), and not for AI Agents built with manage_agent."
+---
+
+# Cognigy Goals
+
+A **goal** is a business outcome with ordered **steps**: one `start` step, any number of steps
+in between (no `type`), and one `completion` step. A step can carry **metrics** (`currency`,
+`duration`, `revenue`) that the reports add up as money saved, time saved and revenue earned.
+Everything goes through `manage_goals { operation, projectId, ... }`.
+
+## Find the goal the user means
+
+1. `list { name: <what the user said> }`. It returns ids and names only.
+2. No match: say there is no goal by that name. Don't pick a similar one.
+3. Several matches: show them and ask which one.
+4. `get { goalId }` for its steps and their ids.
+
+## Create and edit
+
+- Before `create`, `list` with the name: goal names are unique in a project.
+- `create { name, description?, steps? }`. Write the steps in order and set `type: "start"` on
+  the first and `type: "completion"` on the last.
+- `update` replaces the whole step list when `steps` is passed. `get` first, send every step
+  you keep with its `id`, add new steps without one. A step left out is removed: say so
+  before you remove one.
+- To rename or change the description only, pass just that field.
+- Goals are captured in project snapshots, so the first change to an existing goal may be held
+  for a backup offer.
+- Delete: `delete { goalId }` returns a preflight. Ask the user, then repeat with
+  `confirm: true`. It cannot be undone.
+
+## Track a goal in a Flow
+
+A Track Goal node records that a conversation reached one or more steps of a goal. Use
+`manage_flow_nodes { operation: "create", nodeType: "trackGoal", ... }` with:
+
+```json
+{ "goal": { "goalReferenceId": "<goal referenceId>", "stepIds": ["<step id>"] } }
+```
+
+- `goalReferenceId` is the goal's `referenceId` (a UUID), not its `id`. `stepIds` are step
+  `id`s from `get`.
+- Place the node where the step happens: the start step where the journey begins, the
+  completion step where it succeeds. In an AI Agent Flow that is inside the tool that does the
+  work. Placement rules are in the flow-nodes skill.
+- A step only counts after the goal's start step was tracked in the same session.
+- The node exists only where Goals is enabled. If `create` fails for this node type, tell the
+  user Goals may not be enabled on this environment.
+
+## Results
+
+`results { report, from, to, name? }` reads a report from Insights:
+
+| User asks for | `report` |
+| --- | --- |
+| Completion rate, how many started and completed | `goalsCompletionOverview` |
+| Performance by outcome (completed, partly completed, not completed) | `goalsPerformanceOverview` |
+| Performance totals | `goalsPerformanceTotal` |
+| Best goals | `topGoals` |
+| How many goals were reached | `numberOfGoalsHit` |
+| Money saved, time saved, revenue earned | `goalsMoneySaved`, `goalsTimeSaved`, `goalsRevenueEarned` |
+| The same per goal | `goalsMoneySavedPerGoal`, `goalsTimeSavedPerGoal`, `goalsRevenueEarnedPerGoal` |
+
+- `from` and `to` are ISO 8601 date-times. Work them out from the user's words ("last 7 days")
+  and say which range you used.
+- `name` limits the report to one goal. A name that matches several goals returns
+  `goal_name_ambiguous` with the candidates: ask the user, never pick one.
+- A `pending` result carries a `queryHash`: call `results { queryHash }` again to load it.
+- Report the numbers as returned. Don't compute rates or totals the report does not contain.
+- Results need PostgreSQL Insights. `goal_results_unavailable` means this environment has none:
+  say so instead of retrying.
