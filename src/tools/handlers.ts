@@ -2217,7 +2217,10 @@ export class ToolHandlers {
 
       // Scope the gate for later calls that name only the agent or the flow.
       for (const resource of [agent, flow]) {
-        this.snapshots().gate.learn({ ...resource, projectId: String(projectId) });
+        this.snapshots().gate.learn({
+          ...resource,
+          projectId: String(projectId),
+        });
       }
 
       const result: any = {
@@ -9235,10 +9238,10 @@ export class ToolHandlers {
   async handleManageSnapshots(args: any): Promise<any> {
     const result = await this.snapshots().handle(args);
     // Callers rely on an invalid call throwing, as the Zod parse did before.
-    if ((result as any)?.error === "invalid_input") throw new Error(String((result as any).detail));
+    if ((result as any)?.error === "invalid_input")
+      throw new Error(String((result as any).detail));
     return result;
   }
-
 
   // =========================================================================
   // manage_simulations: the Cognigy Simulator, on the API host under /testing.
