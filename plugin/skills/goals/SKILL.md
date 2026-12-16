@@ -14,9 +14,10 @@ Everything goes through `manage_goals { operation, projectId, ... }`.
 
 ## Find the goal the user means
 
-1. `list { name: <what the user said> }`. It returns ids and names only.
+1. `list { name: <what the user said> }`. It returns ids and names only. A goal named exactly that
+   comes back alone: use it and don't mention goals with longer names such as "<name> (2)".
 2. No match: say there is no goal by that name. Don't pick a similar one.
-3. Several matches: show them and ask which one.
+3. Several partial matches and no exact one: show them and ask which one.
 4. `get { goalId }` for its steps and their ids.
 
 ## Create and edit
