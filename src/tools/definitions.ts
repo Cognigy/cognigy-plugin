@@ -2756,7 +2756,7 @@ export const tools: ToolDefinition[] = [
               metrics: {
                 type: "array",
                 description:
-                  "{ name, description, type: currency|duration|revenue, value }",
+                  "{ name, description, type: currency|duration|revenue, value (duration in ms) }",
                 items: { type: "object" },
               },
             },

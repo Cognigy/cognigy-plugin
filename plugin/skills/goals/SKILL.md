@@ -8,6 +8,8 @@ description: "Use when the user wants to work with Goals in a Cognigy project: l
 A **goal** is a business outcome with ordered **steps**: one `start` step, any number of steps
 in between (no `type`), and one `completion` step. A step can carry **metrics** (`currency`,
 `duration`, `revenue`) that the reports add up as money saved, time saved and revenue earned.
+A `duration` value is in milliseconds: convert what the user says (5 minutes = 300000), and show
+durations, including time saved in reports, in minutes or hours as the Goals page does.
 Everything goes through `manage_goals { operation, projectId, ... }`.
 
 ## Find the goal the user means

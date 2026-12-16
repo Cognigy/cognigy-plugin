@@ -3215,7 +3215,7 @@
                 },
                 "metrics": {
                   "type": "array",
-                  "description": "{ name, description, type: currency|duration|revenue, value }",
+                  "description": "{ name, description, type: currency|duration|revenue, value (duration in ms) }",
                   "items": {
                     "type": "object"
                   }
