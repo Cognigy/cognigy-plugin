@@ -218,7 +218,9 @@ async function runOperation(
         params: { projectId: data.projectId, limit: GOAL_PAGE_SIZE },
       });
       const wanted = data.name?.trim().toLowerCase();
-      const items: any[] = page?.items ?? [];
+      const all: any[] = page?.items ?? [];
+      const exact = all.filter((g) => String(g?.name).toLowerCase() === wanted);
+      const items = exact.length ? exact : all;
       const goals = filterList(
         "goal_summary",
         wanted

@@ -148,6 +148,22 @@ describe("manage_goals", () => {
     expect(res._hints).toBeUndefined();
   });
 
+  it("lists only the goal with exactly that name when there is one", async () => {
+    const api = routedApi({
+      "GET /v2.0/goals": () => ({
+        items: [
+          GOAL,
+          { ...GOAL, _id: "c".repeat(24), name: "Order refund (2)" },
+        ],
+      }),
+    });
+    const res = await run(api, { operation: "list", name: "order refund" });
+
+    expect(res.goals.map((g: { name: string }) => g.name)).toEqual([
+      "Order refund",
+    ]);
+  });
+
   it("warns when the project has more goals than one page", async () => {
     const api = routedApi({
       "GET /v2.0/goals": () => ({ items: [GOAL], nextCursor: "n" }),
