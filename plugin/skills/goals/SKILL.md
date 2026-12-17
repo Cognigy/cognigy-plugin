@@ -51,6 +51,9 @@ A Track Goal node records that a conversation reached one or more steps of a goa
 - Place the node where the step happens: the start step where the journey begins, the
   completion step where it succeeds. In an AI Agent Flow that is inside the tool that does the
   work. Placement rules are in the flow-nodes skill.
+- A Flow without an AI Agent Job Node (a classic Flow) has no tools: the "inside a tool branch"
+  rule does not apply. `list` its nodes and append each Track Goal node after the node where its
+  step happens (`parentNodeId` = that node, `mode: "append"`). Don't create a tool for it.
 - A step only counts after the goal's start step was tracked in the same session.
 - The node exists only where Goals is enabled. If `create` fails for this node type, tell the
   user Goals may not be enabled on this environment.

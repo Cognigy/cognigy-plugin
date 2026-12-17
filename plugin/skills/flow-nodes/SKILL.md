@@ -192,7 +192,7 @@ Reports the workflow outcome to CXone Agent Copilot. Without it Copilot never le
 
 Category: data (only available where Goals is enabled)
 
-Records that the conversation reached one or more steps of a goal, for the Goals reports in Insights. Get the ids with `manage_goals get`; the goals skill says where to place the node.
+Records that the conversation reached one or more steps of a goal, for the Goals reports in Insights. Get the ids with `manage_goals get`; the goals skill says where to place the node. In a Flow without an AI Agent Job Node (a classic Flow) it is the exception to the tool-branch rule: append it after the node where the step happens.
 
 **Config:**
 | Field | Type | Required | Description |
