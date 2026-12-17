@@ -201,8 +201,8 @@ function insightsUnavailable(insightsBaseUrl?: string) {
     compact({ error: "goal_results_unavailable", insightsBaseUrl }),
     {
       action: insightsBaseUrl
-        ? "The Insights host did not answer. Tell the user; if their Insights API is on another host, they set COGNIGY_INSIGHTS_BASE_URL."
-        : "No Insights host is known for this environment. Tell the user to set COGNIGY_INSIGHTS_BASE_URL (e.g. https://insights-api-<env>.cognigy.ai).",
+        ? "The Insights host did not answer. Tell the user. If their Insights API is on another host: for the default environment they set COGNIGY_INSIGHTS_BASE_URL; an environment from environments.json cannot set it yet."
+        : "No Insights host is known for this environment. Tell the user: for the default environment they set COGNIGY_INSIGHTS_BASE_URL (e.g. https://insights-api-<env>.cognigy.ai); an environment from environments.json cannot set it yet.",
     },
   );
 }
@@ -215,7 +215,11 @@ async function runOperation(
   switch (data.operation) {
     case "list": {
       const page = await api.get("/v2.0/goals", {
-        params: { projectId: data.projectId, limit: GOAL_PAGE_SIZE },
+        params: compact({
+          projectId: data.projectId,
+          filter: data.name?.trim() || undefined,
+          limit: GOAL_PAGE_SIZE,
+        }),
       });
       const wanted = data.name?.trim().toLowerCase();
       const all: any[] = page?.items ?? [];
@@ -230,7 +234,7 @@ async function runOperation(
       const listed = { operation: "list", goals, count: goals.length };
       return page?.nextCursor
         ? withHints(listed, {
-            warning: `Only the first ${GOAL_PAGE_SIZE} goals of this project were read.`,
+            warning: `Only the first ${GOAL_PAGE_SIZE} goals${wanted ? " matching this name" : " of this project"} were read.`,
           })
         : listed;
     }

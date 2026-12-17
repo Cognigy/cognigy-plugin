@@ -1540,8 +1540,6 @@ export const GOAL_REPORTS = [
   "goalsCompletionOverview",
   "goalsPerformanceOverview",
   "goalsPerformanceTotal",
-  "topGoals",
-  "numberOfGoalsHit",
   "goalsMoneySaved",
   "goalsTimeSaved",
   "goalsRevenueEarned",
@@ -1560,7 +1558,7 @@ const goalStepSchema = z.object({
     .array(
       z.object({
         name: z.string().min(1),
-        description: z.string(),
+        description: z.string().optional(),
         type: z.enum(["currency", "duration", "revenue"]).optional(),
         value: z.number().optional(),
       }),

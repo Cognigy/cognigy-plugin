@@ -2733,12 +2733,12 @@ export const tools: ToolDefinition[] = [
         projectId: { type: "string", description: "24-char hex project ID." },
         goalId: {
           type: "string",
-          description: "24-char hex goal id. Required for get, update, delete.",
+          description: "24-char hex goal id: get, update, delete.",
         },
         name: {
           type: "string",
           description:
-            "Goal name: required for create, optional for update; list and results: the goal to match (case-insensitive).",
+            "Goal name: required for create; list and results: the goal to match (case-insensitive).",
         },
         description: { type: "string" },
         steps: {
@@ -2755,9 +2755,19 @@ export const tools: ToolDefinition[] = [
               order: { type: "integer", minimum: 0 },
               metrics: {
                 type: "array",
-                description:
-                  "{ name, description, type: currency|duration|revenue, value (duration in ms) }",
-                items: { type: "object" },
+                items: {
+                  type: "object",
+                  properties: {
+                    name: { type: "string" },
+                    description: { type: "string" },
+                    type: {
+                      type: "string",
+                      enum: ["currency", "duration", "revenue"],
+                    },
+                    value: { type: "number" },
+                  },
+                  required: ["name"],
+                },
               },
             },
             required: ["name"],

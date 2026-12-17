@@ -75,7 +75,7 @@ describe("manage_goals schema", () => {
       { operation: "create", name: "Order refund", steps: [{ name: "A" }] },
       { operation: "update", goalId: GOAL_ID, name: "Refunds" },
       { operation: "delete", goalId: GOAL_ID, confirm: true },
-      { operation: "results", report: "topGoals", ...RANGE },
+      { operation: "results", report: "goalsCompletionOverview", ...RANGE },
       { operation: "results", queryHash: "h1" },
     ]) {
       expect(parse(args).success).toBe(true);
@@ -94,16 +94,22 @@ describe("manage_goals schema", () => {
         steps: [{ name: "A", type: "middle" }],
       }).success,
     ).toBe(false);
-    expect(parse({ operation: "results", report: "topGoals" }).success).toBe(
-      false,
-    );
+    expect(
+      parse({ operation: "results", report: "goalsCompletionOverview" })
+        .success,
+    ).toBe(false);
     expect(
       parse({ operation: "results", report: "sessions", ...RANGE }).success,
     ).toBe(false);
+    for (const report of ["topGoals", "numberOfGoalsHit"]) {
+      expect(parse({ operation: "results", report, ...RANGE }).success).toBe(
+        false,
+      );
+    }
     expect(
       parse({
         operation: "results",
-        report: "topGoals",
+        report: "goalsCompletionOverview",
         from: "last week",
         to: RANGE.to,
       }).success,
@@ -132,10 +138,10 @@ describe("manage_goals", () => {
         nextCursor: null,
       }),
     });
-    const res = await run(api, { operation: "list", name: "refund" });
+    const res = await run(api, { operation: "list", name: " refund " });
 
     expect(api.get.mock.calls[0][1]).toEqual({
-      params: { projectId: P, limit: 100 },
+      params: { projectId: P, filter: "refund", limit: 100 },
     });
     expect(res.goals).toEqual([
       {
@@ -169,6 +175,9 @@ describe("manage_goals", () => {
       "GET /v2.0/goals": () => ({ items: [GOAL], nextCursor: "n" }),
     });
     const res = await run(api, { operation: "list" });
+    expect(api.get.mock.calls[0][1]).toEqual({
+      params: { projectId: P, limit: 100 },
+    });
     expect(res._hints.warning).toMatch(/first 100/);
   });
 
@@ -252,6 +261,30 @@ describe("manage_goals", () => {
       { name: "Order refund", description: "New" },
       { params: { projectId: P }, noRetry: true },
     );
+  });
+
+  it("runs parallel updates of one goal one after the other", async () => {
+    let stored = { ...GOAL };
+    const api = routedApi({
+      [`PATCH /v2.0/goals/${GOAL_ID}`]: async (body: any) => {
+        await new Promise((r) => setTimeout(r, 20));
+        stored = { ...stored, ...body };
+        return {};
+      },
+      [`GET /v2.0/goals/${GOAL_ID}`]: () => ({ ...stored }),
+    });
+    const h = await declined(api);
+
+    await Promise.all([
+      run(api, { operation: "update", goalId: GOAL_ID, name: "Refunds" }, h),
+      run(api, { operation: "update", goalId: GOAL_ID, description: "New" }, h),
+    ]);
+
+    expect(api.patch.mock.calls[1][1]).toEqual({
+      name: "Refunds",
+      description: "New",
+    });
+    expect(stored.name).toBe("Refunds");
   });
 
   it("returns a delete preflight without confirm and deletes nothing", async () => {
@@ -380,7 +413,7 @@ describe("manage_goals results", () => {
     });
     const res = await run(api, {
       operation: "results",
-      report: "topGoals",
+      report: "goalsCompletionOverview",
       name: "refund",
       ...RANGE,
     });
@@ -423,7 +456,7 @@ describe("manage_goals results", () => {
     });
     const res = await run(api, {
       operation: "results",
-      report: "topGoals",
+      report: "goalsCompletionOverview",
       ...RANGE,
     });
 
@@ -449,7 +482,7 @@ describe("manage_goals results", () => {
     });
     const res = await run(api, {
       operation: "results",
-      report: "topGoals",
+      report: "goalsCompletionOverview",
       ...RANGE,
     });
     expect(res.error).toBe("goal_results_unavailable");
@@ -459,10 +492,13 @@ describe("manage_goals results", () => {
     const api = routedApi({});
     const res = await run(
       api,
-      { operation: "results", report: "topGoals", ...RANGE },
+      { operation: "results", report: "goalsCompletionOverview", ...RANGE },
       handlersFor(api, ""),
     );
     expect(res.error).toBe("goal_results_unavailable");
+    expect(res._hints.action).toMatch(
+      /default environment.*environments\.json/,
+    );
     expect(api.post).not.toHaveBeenCalled();
   });
 });

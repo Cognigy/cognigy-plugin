@@ -1449,6 +1449,8 @@ export class ToolHandlers {
   private readonly resourcesCreatedThisSession = new Set<string>();
   /** Last pending read-modify-write per AI Agent (forAgent), so parallel changes queue up. */
   private readonly agentChanges = new Map<string, Promise<unknown>>();
+  /** Last pending update or delete per goal (forGoal): an update resends the stored name. */
+  private readonly goalChanges = new Map<string, Promise<unknown>>();
   /**
    * Highest backup version this session handed out. Version numbers come from
    * the project's existing backups, so without this floor a create → delete →
@@ -10293,7 +10295,23 @@ export class ToolHandlers {
   // =========================================================================
   async handleManageGoals(args: any): Promise<any> {
     const data = schemas.manageGoalsSchema.parse(args);
-    return manageGoals(this.apiClient, this.insightsBaseUrl, data);
+    const run = () => manageGoals(this.apiClient, this.insightsBaseUrl, data);
+    return data.operation === "update" || data.operation === "delete"
+      ? this.forGoal(data.goalId, run)
+      : run();
+  }
+
+  /**
+   * Run an update or delete of one goal after the previous one has finished,
+   * within this server only: a parallel rename could otherwise be undone by an
+   * update that resends the stored name.
+   */
+  private forGoal<T>(goalId: string, fn: () => Promise<T>): Promise<T> {
+    const run = (this.goalChanges.get(goalId) ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(fn);
+    this.goalChanges.set(goalId, run);
+    return run;
   }
 
   // =========================================================================

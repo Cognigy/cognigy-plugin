@@ -64,11 +64,9 @@ A Track Goal node records that a conversation reached one or more steps of a goa
 
 | User asks for | `report` |
 | --- | --- |
-| Completion rate, how many started and completed | `goalsCompletionOverview` |
-| Performance by outcome (completed, partly completed, not completed) | `goalsPerformanceOverview` |
+| Completion rate, how many started and completed, how many goals were reached | `goalsCompletionOverview` |
+| Performance by outcome (completed, partly completed, not completed), best goals | `goalsPerformanceOverview` |
 | Performance totals | `goalsPerformanceTotal` |
-| Best goals | `topGoals` |
-| How many goals were reached | `numberOfGoalsHit` |
 | Money saved, time saved, revenue earned | `goalsMoneySaved`, `goalsTimeSaved`, `goalsRevenueEarned` |
 | The same per goal | `goalsMoneySavedPerGoal`, `goalsTimeSavedPerGoal`, `goalsRevenueEarnedPerGoal` |
 
