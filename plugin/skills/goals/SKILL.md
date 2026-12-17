@@ -29,6 +29,9 @@ Everything goes through `manage_goals { operation, projectId, ... }`.
   you keep with its `id`, add new steps without one. A step left out is removed: say so
   before you remove one.
 - To rename or change the description only, pass just that field.
+- If `update` fails, tell the user the error. Never delete and recreate the goal instead: that
+  gives it and its steps new ids, so its Track Goal nodes stop counting and its results start
+  over.
 - Goals are captured in project snapshots, so the first change to an existing goal may be held
   for a backup offer.
 - Delete: `delete { goalId }` returns a preflight. Ask the user, then repeat with

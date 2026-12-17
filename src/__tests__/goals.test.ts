@@ -236,6 +236,24 @@ describe("manage_goals", () => {
     expect(res.name).toBe("Refunds");
   });
 
+  it("sends the stored name when the update leaves it out", async () => {
+    const api = routedApi({
+      [`PATCH /v2.0/goals/${GOAL_ID}`]: () => ({}),
+      [`GET /v2.0/goals/${GOAL_ID}`]: () => GOAL,
+    });
+    await run(
+      api,
+      { operation: "update", goalId: GOAL_ID, description: "New" },
+      await declined(api),
+    );
+
+    expect(api.patch).toHaveBeenCalledWith(
+      `/v2.0/goals/${GOAL_ID}`,
+      { name: "Order refund", description: "New" },
+      { params: { projectId: P }, noRetry: true },
+    );
+  });
+
   it("returns a delete preflight without confirm and deletes nothing", async () => {
     const api = routedApi({ [`GET /v2.0/goals/${GOAL_ID}`]: () => GOAL });
     const res = await run(api, { operation: "delete", goalId: GOAL_ID });

@@ -256,10 +256,18 @@ async function runOperation(
         ),
       );
     case "update": {
+      // The API rejects an update without the goal's name, even when the name stays the same.
+      const name =
+        data.name ??
+        (
+          await api.get(`/v2.0/goals/${data.goalId}`, {
+            params: { projectId: data.projectId },
+          })
+        )?.name;
       await api.patch(
         `/v2.0/goals/${data.goalId}`,
         compact({
-          name: data.name,
+          name,
           description: data.description,
           steps: stepsForApi(data.steps),
         }),
