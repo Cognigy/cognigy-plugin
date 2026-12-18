@@ -3413,15 +3413,34 @@ export class ToolHandlers {
           },
         };
       }
+      // An older service-agents replaces the whole hooks block and knows only
+      // preTurn, so a sessionStart-only block would clear the pre-turn hook.
+      if (patch.hooks?.sessionStart && !patch.hooks.preTurn) {
+        const current: any = await this.apiClient.get(agentUrl, { params });
+        patch.hooks = {
+          preTurn: current?.hooks?.preTurn ?? [],
+          ...patch.hooks,
+        };
+      }
       const updated: any = await this.apiClient.patch(agentUrl, patch, {
         params,
       });
-      const result = {
+      let result: any = {
         updated: true,
         agent: RESOURCE_FILTERS_GET.agent_v2(
           updated?.id ? updated : { id: agentId, projectId },
         ),
       };
+      if (
+        patch.hooks?.sessionStart?.length &&
+        updated?.id &&
+        !updated.hooks?.sessionStart?.length
+      )
+        result = withHints(result, {
+          warning:
+            "The session start hook did not stick: this environment's AI Agents do not support it yet (Cognigy 2026.25 or later). The other settings were saved.",
+          action: "Tell the user.",
+        });
       return this.checkVoiceFieldsKept(result, patch, agentUrl, params);
     }
 
@@ -3781,70 +3800,90 @@ export class ToolHandlers {
   }
 
   /**
-   * A Flow an AI Agent runs: a pre-turn hook (kind preTurnFlow, ends in
-   * Continue to AI Agent) or the Flow of an execute-tool-flow tool (kind
-   * flowExecutionTool, ends in Tool Result). Each kind only accepts its own
-   * closing node, so the plugin places it right away.
+   * A Flow an AI Agent runs: a pre-turn hook (kind preTurnFlow), a session
+   * start hook (entryFlow) or the Flow of an execute-tool-flow tool
+   * (flowExecutionTool). Since Cognigy 2026.25 the platform starts each with
+   * its closing node in place of End; on an older platform the plugin appends
+   * it, since each kind only accepts its own closing node.
    */
   private async createAgentFlow(data: {
     projectId: string;
-    flowType: "preTurn" | "tool";
+    flowType: "preTurn" | "sessionStart" | "tool";
     name: string;
     answer?: string;
   }): Promise<any> {
     // Without AI Agents the platform rejects these Flow kinds with a bare 400.
     const refusal = await this.aiAgentsUnavailable(
-      "Pre-turn hooks and Execute Tool Flow tools are not available on this environment: tell the user. For an agent built with create_ai_agent, put that logic into its flow with manage_flow_nodes.",
+      "Hook Flows and Execute Tool Flow tools are not available on this environment: tell the user. For an agent built with create_ai_agent, put that logic into its flow with manage_flow_nodes.",
     );
     if (refusal) return refusal;
-    const preTurn = data.flowType === "preTurn";
-    const flow: any = await this.apiClient.post("/v2.0/flows", {
-      projectId: data.projectId,
-      name: data.name,
-      kind: preTurn ? "preTurnFlow" : "flowExecutionTool",
-    });
+    const { kind, closing, label } = AGENT_FLOW_KINDS[data.flowType];
+    let flow: any;
+    try {
+      flow = await this.apiClient.post("/v2.0/flows", {
+        projectId: data.projectId,
+        name: data.name,
+        kind,
+      });
+    } catch (error: any) {
+      // Platforms before 2026.25 have no entryFlow kind.
+      if (data.flowType !== "sessionStart" || error?.status !== 400)
+        throw error;
+      return withHints(
+        { error: "session_start_unavailable", changed: false },
+        {
+          action:
+            "This environment has no session start Flows (they need Cognigy 2026.25 or later): tell the user. A pre-turn hook runs before every answer instead.",
+        },
+      );
+    }
     const flowId = flow?._id ?? flow?.id;
     this.resourcesCreatedThisSession.add(String(flowId));
-    const chart: any = await this.apiClient.get(`/v2.0/flows/${flowId}/chart`);
-    const startId = (chart?.nodes ?? []).find(
-      (n: any) => n?.type === "start",
-    )?._id;
-    const entry = getNodeEntry(preTurn ? "continueToAgent" : "toolResult")!;
-    const label = preTurn ? "Continue to AI Agent" : "Tool Result";
-    const node: any = await this.apiClient.post(
-      `/v2.0/flows/${flowId}/chart/nodes`,
-      {
+    const nodesUrl = `/v2.0/flows/${flowId}/chart/nodes`;
+    const found = await this.flowStartAndClosing(flowId);
+    const startNodeId = found.startNodeId;
+    let closingNodeId = found.closingNodeId;
+    const answer =
+      data.flowType === "tool"
+        ? (data.answer ?? "{{JSON.stringify(input.data.toolArgs)}}")
+        : undefined;
+    if (closingNodeId && answer) {
+      const node: any = await this.apiClient.get(
+        `${nodesUrl}/${closingNodeId}`,
+      );
+      await this.apiClient.patch(`${nodesUrl}/${closingNodeId}`, {
+        config: { ...node?.config, answer },
+      });
+    } else if (!closingNodeId && closing) {
+      const entry = getNodeEntry(closing)!;
+      const node: any = await this.apiClient.post(nodesUrl, {
         type: entry.type,
         extension: entry.extension,
         mode: "append",
-        target: startId,
+        target: startNodeId,
         label,
-        ...(preTurn
-          ? {}
-          : {
-              config: {
-                answer:
-                  data.answer ?? "{{JSON.stringify(input.data.toolArgs)}}",
-              },
-            }),
-      },
-    );
-    const nodeId = node?._id ?? node?.id;
+        ...(answer ? { config: { answer } } : {}),
+      });
+      closingNodeId = node?._id ?? node?.id;
+    }
     const ref = flow?.referenceId;
-    const logic = `Add the Flow's logic with manage_flow_nodes { operation: "create", flowId: "${flowId}", parentNodeId: "${startId}", mode: "append" } so ${label} (node ${nodeId}) stays last`;
+    const logic = `Add the Flow's logic with manage_flow_nodes { operation: "create", flowId: "${flowId}", parentNodeId: "${startNodeId}", mode: "append" }, each next node appended to the one before, so ${label} (node ${closingNodeId}) stays last`;
+    const hook = (key: string) =>
+      `Then set the hook: manage_agent { operation: "update", agentId, projectId: "${data.projectId}", hooks: { ${key}: [{ handler: { kind: "conversationFlow", flowReferenceId: "${ref}" } }] } }.`;
+    const action = {
+      preTurn: `${logic}; set its text or turnContext with manage_flow_nodes update. ${hook("preTurn")}`,
+      sessionStart: `${logic}; set its text or data with manage_flow_nodes update. ${hook("sessionStart")}`,
+      tool: `${logic}; the call's arguments are in input.data.toolArgs and its answer is the result. Then add the tool: manage_agent_components { operation: "create", component: "tool", projectId: "${data.projectId}", agentId, config: { builtinSlug: "execute-tool-flow", name, description, parameters: { flowReferenceId: "${ref}", <argument>: { mode: "aiFilled", description } } } }.`,
+    }[data.flowType];
     return withHints(
       {
         flowId,
         flowReferenceId: ref,
         kind: flow?.kind,
-        startNodeId: startId,
-        closingNodeId: nodeId,
+        startNodeId,
+        closingNodeId,
       },
-      {
-        action: preTurn
-          ? `${logic}; set its text or turnContext with manage_flow_nodes update. Then set the hook: manage_agent { operation: "update", agentId, projectId: "${data.projectId}", hooks: { preTurn: [{ handler: { kind: "conversationFlow", flowReferenceId: "${ref}" } }] } }.`
-          : `${logic}; the call's arguments are in input.data.toolArgs and its answer is the result. Then add the tool: manage_agent_components { operation: "create", component: "tool", projectId: "${data.projectId}", agentId, config: { builtinSlug: "execute-tool-flow", name, description, parameters: { flowReferenceId: "${ref}", <argument>: { mode: "aiFilled", description } } } }.`,
-      },
+      { action },
     );
   }
 
@@ -3963,7 +4002,6 @@ export class ToolHandlers {
           // would hit the unique tool name. The hint then says to list the nodes.
           const { startNodeId, closingNodeId } = await this.flowStartAndClosing(
             created.flowId,
-            "resolveToolResultFinal",
           ).catch(() => ({ startNodeId: undefined, closingNodeId: undefined }));
           summary = {
             ...summary,
@@ -4313,15 +4351,20 @@ export class ToolHandlers {
    * parallel attaches both succeed and only the last one is kept.
    * ponytail: this queues calls within this server only, not edits made elsewhere.
    */
-  /** A Flow's Start node and its first node of closingType, by id. */
+  /**
+   * A new Flow's Start node and its closing node, by id. The closing node is
+   * the kind's final node (type "...Final"), which a Flow an AI Agent runs
+   * starts with since Cognigy 2026.25 and which users can't create.
+   */
   private async flowStartAndClosing(
     flowId: string,
-    closingType: string,
   ): Promise<{ startNodeId?: string; closingNodeId?: string }> {
     const chart: any = await this.apiClient.get(`/v2.0/flows/${flowId}/chart`);
     const nodes: any[] = chart?.nodes ?? [];
-    const idOf = (type: string) => nodes.find((n) => n?.type === type)?._id;
-    return { startNodeId: idOf("start"), closingNodeId: idOf(closingType) };
+    return {
+      startNodeId: nodes.find((n) => n?.type === "start")?._id,
+      closingNodeId: nodes.find((n) => /Final$/.test(n?.type ?? ""))?._id,
+    };
   }
 
   /** The id of a Flow Tool's Flow. The Flow list has no referenceId filter, so it is paged. */
@@ -10535,6 +10578,25 @@ function endpointProjectId(ep: any): string {
 }
 
 /** One manage_agent_components list item, without bodies like skill resources. */
+/** The Flow kind behind each create_flow flowType, and the node it ends in on platforms before 2026.25. */
+const AGENT_FLOW_KINDS: Record<
+  "preTurn" | "sessionStart" | "tool",
+  { kind: string; closing?: string; label: string }
+> = {
+  preTurn: {
+    kind: "preTurnFlow",
+    closing: "continueToAgent",
+    label: "Continue to AI Agent",
+  },
+  // entryFlow came with the final nodes, so it never needs one appended.
+  sessionStart: { kind: "entryFlow", label: "Continue to AI Agent" },
+  tool: {
+    kind: "flowExecutionTool",
+    closing: "toolResult",
+    label: "Tool Result",
+  },
+};
+
 /**
  * A Flow Tool's parameters with name = key, as the Cognigy UI saves them: the
  * name is the property the LLM fills (service-agents' schema key, which models

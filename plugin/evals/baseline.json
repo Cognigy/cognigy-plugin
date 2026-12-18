@@ -1,8 +1,8 @@
 {
-  "takenAt": "2026-12-02T13:25:04.502Z",
-  "commit": "3f42f38",
-  "claudeVersion": "2.1.334",
-  "pluginVersion": "1.26.0",
+  "takenAt": "2026-12-18T19:01:09.481Z",
+  "commit": "5b34d0a",
+  "claudeVersion": "2.1.352",
+  "pluginVersion": "1.27.0",
   "cases": {
     "add-environment": {
       "fingerprint": "93eb46c0d44e",
@@ -183,6 +183,18 @@
         "names-the-differences": "3/3"
       }
     },
+    "flow-tool": {
+      "fingerprint": "d8cf8992b595",
+      "score": 1,
+      "graders": {
+        "builds-its-flow": "3/3",
+        "creates-flow-tool": "3/3",
+        "no-execute-tool-flow-flow": "3/3",
+        "no-execute-tool-flow": "3/3",
+        "result-has-no-address": "3/3",
+        "sets-its-result": "3/3"
+      }
+    },
     "general-tool-type": {
       "fingerprint": "9f41264ee867",
       "score": 1,
@@ -205,6 +217,14 @@
       "graders": {
         "calls-manage_agent": "3/3",
         "no-version-talk": "3/3"
+      }
+    },
+    "session-start-hook": {
+      "fingerprint": "b7d55d2dcc8f",
+      "score": 1,
+      "graders": {
+        "creates-session-start-flow": "3/3",
+        "sets-session-start-hook": "3/3"
       }
     },
     "simulator-nightly-schedule": {
