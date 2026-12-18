@@ -3959,10 +3959,12 @@ export class ToolHandlers {
         let hints: ResponseHints | undefined;
         if (flowTool && created?.flowId) {
           // The platform makes the tool's Flow with Start and a Tool Result node.
+          // The tool exists now: a failed read must not hide that, or a retry
+          // would hit the unique tool name. The hint then says to list the nodes.
           const { startNodeId, closingNodeId } = await this.flowStartAndClosing(
             created.flowId,
             "resolveToolResultFinal",
-          );
+          ).catch(() => ({ startNodeId: undefined, closingNodeId: undefined }));
           summary = {
             ...summary,
             flowId: created.flowId,
