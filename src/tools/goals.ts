@@ -48,6 +48,26 @@ function quoteName(name: unknown): string {
   return typeof name === "string" && name ? `"${name}"` : "this goal";
 }
 
+/** Step ids in the update that are not steps of the stored goal. */
+function foreignStepIds(
+  steps: GoalStepInput[] | undefined,
+  stored: unknown,
+): string[] {
+  if (!steps) return [];
+  const own = new Set(
+    asArray(stored).map((s: any) => String(s?._id ?? s?.id ?? "")),
+  );
+  return steps
+    .map((s) => s.id)
+    .filter((id): id is string => typeof id === "string" && !own.has(id));
+}
+
+function goalResponse(operation: string, goal: unknown) {
+  return isRecord(goal)
+    ? filterResponse("goal", goal)
+    : unexpectedResponse(operation);
+}
+
 async function deletePreflight(api: CognigyApiClient, goalId: string) {
   const goal = await api.get(`/v2.0/goals/${goalId}`);
   return withHints(
@@ -58,13 +78,31 @@ async function deletePreflight(api: CognigyApiClient, goalId: string) {
   );
 }
 
+function asArray(value: unknown): any[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function isRecord(value: unknown): value is Record<string, any> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function unexpectedResponse(operation: string) {
+  return withHints(
+    { error: "unexpected_response", operation },
+    {
+      action:
+        "The Cognigy API answered in an unexpected shape. Tell the user; do not retry.",
+    },
+  );
+}
+
 /** Goals Insights has results for, with the id its goal filter takes. */
 function trackedGoals(body: any): TrackedGoal[] {
-  const fromItems = (body?.items ?? []).map((g: any) => ({
+  const fromItems = asArray(body?.items).map((g: any) => ({
     id: g?._id,
     name: g?.label,
   }));
-  const fromEmbedded = (body?._embedded?.goals ?? []).map((g: any) => ({
+  const fromEmbedded = asArray(body?._embedded?.goals).map((g: any) => ({
     id: g?.goalId,
     name: g?.name,
   }));
@@ -86,22 +124,26 @@ async function resolveTrackedGoal(
   });
   const goals = trackedGoals(body);
   const wanted = name.trim().toLowerCase();
-  const exact = goals.filter((g) => g.name.toLowerCase() === wanted);
-  const matches = exact.length
-    ? exact
-    : goals.filter((g) => g.name.toLowerCase().includes(wanted));
   // Insights keeps one entry per saved version of a goal and filters a report
   // by every entry with the same name, so any of them stands for the goal.
-  const byName = new Map(matches.map((g) => [g.name, g]));
-  const candidates = [...byName.values()];
+  const distinct = (list: TrackedGoal[]) => [
+    ...new Map(list.map((g) => [g.name, g])).values(),
+  ];
+  const candidates = distinct(
+    goals.filter((g) => g.name.toLowerCase() === wanted),
+  );
   if (candidates.length === 1) return { goal: candidates[0] };
   if (candidates.length === 0) {
+    const similar = distinct(
+      goals.filter((g) => g.name.toLowerCase().includes(wanted)),
+    ).map((g) => g.name);
     return {
       result: withHints(
-        { error: "goal_has_no_results", name },
+        { error: "goal_has_no_results", name, candidates: similar },
         {
-          action:
-            "No goal with this name has results in Insights yet. Check the name with list; a goal gets results once a Track Goal node for it ran in a conversation.",
+          action: similar.length
+            ? "No goal with exactly this name has results. Ask the user whether they mean one of the candidates; never pick one yourself."
+            : "No goal with this name has results in Insights yet. Check the name with list; a goal gets results once a Track Goal node for it ran in a conversation.",
         },
       ),
     };
@@ -127,10 +169,11 @@ async function loadReport(
   const url = `${insightsBaseUrl}/v2.0/insights/reports/${encodeURIComponent(queryHash)}`;
   for (let attempt = 1; attempt <= goalReportPolling.attempts; attempt++) {
     const entry = await api.get(url, { params: { projectId } });
-    if (entry?.status === "done") {
+    const status = String(entry?.status ?? "").toLowerCase();
+    if (status === "done") {
       return { operation: "results", queryHash, result: entry.data };
     }
-    if (entry?.status === "error") {
+    if (status === "error") {
       return withHints(
         { error: "goal_report_failed", queryHash },
         {
@@ -159,7 +202,19 @@ async function results(
   if (!insightsBaseUrl) return insightsUnavailable();
   const { projectId } = data;
   if (data.queryHash) {
-    return loadReport(api, insightsBaseUrl, projectId, data.queryHash);
+    try {
+      return await loadReport(api, insightsBaseUrl, projectId, data.queryHash);
+    } catch (error: any) {
+      if ((error?.status ?? error?.response?.status) !== 404) throw error;
+      // Insights forgets a report some minutes after it was built.
+      return withHints(
+        { error: "goal_report_expired", queryHash: data.queryHash },
+        {
+          action:
+            "This report expired or is unknown. Run results again with report, from and to.",
+        },
+      );
+    }
   }
   const filters: Array<{ field: string; operator: string; values: string[] }> =
     [
@@ -226,8 +281,9 @@ async function runOperation(
           limit: GOAL_PAGE_SIZE,
         }),
       });
+      if (!isRecord(page)) return unexpectedResponse("list");
       const wanted = data.name?.trim().toLowerCase();
-      const all: any[] = page?.items ?? [];
+      const all: any[] = asArray(page.items);
       const exact = all.filter((g) => String(g?.name).toLowerCase() === wanted);
       const items = exact.length ? exact : all;
       const goals = filterList(
@@ -244,15 +300,15 @@ async function runOperation(
         : listed;
     }
     case "get":
-      return filterResponse(
-        "goal",
+      return goalResponse(
+        "get",
         await api.get(`/v2.0/goals/${data.goalId}`, {
           params: { projectId: data.projectId },
         }),
       );
     case "create":
-      return filterResponse(
-        "goal",
+      return goalResponse(
+        "create",
         await api.post(
           "/v2.0/goals",
           compact({
@@ -265,14 +321,30 @@ async function runOperation(
         ),
       );
     case "update": {
-      // The API rejects an update without the goal's name, even when the name stays the same.
-      const name =
-        data.name ??
-        (
-          await api.get(`/v2.0/goals/${data.goalId}`, {
-            params: { projectId: data.projectId },
-          })
-        )?.name;
+      // The API rejects an update without the goal's name, even when the name
+      // stays the same, and keeps step ids only for the goal's own steps.
+      let name = data.name;
+      if (name === undefined || data.steps) {
+        const current = await api.get(`/v2.0/goals/${data.goalId}`, {
+          params: { projectId: data.projectId },
+        });
+        if (!isRecord(current)) return unexpectedResponse("update");
+        name ??= current.name;
+        const foreign = foreignStepIds(data.steps, current.steps);
+        if (foreign.length) {
+          return withHints(
+            {
+              error: "goal_step_unknown",
+              goalId: data.goalId,
+              stepIds: foreign,
+            },
+            {
+              action:
+                "These ids are not steps of this goal. Read the goal with get, keep its steps' ids, and send new steps without an id.",
+            },
+          );
+        }
+      }
       await api.patch(
         `/v2.0/goals/${data.goalId}`,
         compact({
@@ -282,8 +354,8 @@ async function runOperation(
         }),
         { params: { projectId: data.projectId }, noRetry: true },
       );
-      return filterResponse(
-        "goal",
+      return goalResponse(
+        "update",
         await api.get(`/v2.0/goals/${data.goalId}`, {
           params: { projectId: data.projectId },
         }),
@@ -332,7 +404,11 @@ export async function manageGoals(
     }
     if (status === 404 && insights) {
       return withHints(
-        { error: "goal_results_unavailable", message: error.message },
+        {
+          error: "goal_results_unavailable",
+          insightsBaseUrl,
+          message: error.message,
+        },
         {
           action:
             "This environment has no goal reports: they need PostgreSQL Insights and a recent Cognigy.AI version. Tell the user.",

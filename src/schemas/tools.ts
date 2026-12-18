@@ -1569,11 +1569,43 @@ const goalStepSchema = z.object({
     .optional(),
 });
 
+/**
+ * A goal's step list as the Goals page builds it: the start step first, the
+ * completion step last, any steps in between without a type. service-api
+ * accepts other lists, but such a goal can never be completed.
+ */
+const goalStepsSchema = z
+  .array(goalStepSchema)
+  .min(1, "steps needs at least a start step and a completion step.")
+  .superRefine((steps, ctx) => {
+    const problem = goalStepsProblem(steps.map((s) => s.type));
+    if (problem)
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+  });
+
+function goalStepsProblem(
+  types: Array<string | undefined>,
+): string | undefined {
+  if (types.length < 2) {
+    return "steps needs at least a start step and a completion step.";
+  }
+  if (types[0] !== "start") return 'The first step must have type "start".';
+  if (types[types.length - 1] !== "completion") {
+    return 'The last step must have type "completion".';
+  }
+  if (types.slice(1, -1).some((t) => t !== undefined)) {
+    return "Only the first step is the start step and only the last the completion step: leave out type on the steps in between.";
+  }
+  return undefined;
+}
+
+const isoDateTime = z.string().datetime({ offset: true });
+
 export const manageGoalsSchema = z.discriminatedUnion("operation", [
   z.object({
     operation: z.literal("list"),
     projectId: idSchema,
-    name: z.string().min(1).optional(),
+    name: z.string().trim().min(1).optional(),
   }),
   z.object({
     operation: z.literal("get"),
@@ -1583,18 +1615,26 @@ export const manageGoalsSchema = z.discriminatedUnion("operation", [
   z.object({
     operation: z.literal("create"),
     projectId: idSchema,
-    name: z.string().min(1),
+    name: z.string().trim().min(1),
     description: z.string().optional(),
-    steps: z.array(goalStepSchema).optional(),
+    steps: goalStepsSchema.optional(),
   }),
-  z.object({
-    operation: z.literal("update"),
-    projectId: idSchema,
-    goalId: idSchema,
-    name: z.string().min(1).optional(),
-    description: z.string().optional(),
-    steps: z.array(goalStepSchema).optional(),
-  }),
+  z
+    .object({
+      operation: z.literal("update"),
+      projectId: idSchema,
+      goalId: idSchema,
+      name: z.string().trim().min(1).optional(),
+      description: z.string().optional(),
+      steps: goalStepsSchema.optional(),
+    })
+    .refine(
+      (d) =>
+        d.name !== undefined ||
+        d.description !== undefined ||
+        d.steps !== undefined,
+      { message: "update needs at least one of name, description or steps." },
+    ),
   z.object({
     operation: z.literal("delete"),
     projectId: idSchema,
@@ -1606,15 +1646,25 @@ export const manageGoalsSchema = z.discriminatedUnion("operation", [
       operation: z.literal("results"),
       projectId: idSchema,
       report: z.enum(GOAL_REPORTS).optional(),
-      from: z.string().datetime({ offset: true }).optional(),
-      to: z.string().datetime({ offset: true }).optional(),
-      name: z.string().min(1).optional(),
-      queryHash: z.string().min(1).optional(),
+      from: isoDateTime.optional(),
+      to: isoDateTime.optional(),
+      name: z.string().trim().min(1).optional(),
+      queryHash: z
+        .string()
+        .regex(
+          /^[0-9a-f]{8,128}$/i,
+          "queryHash is the hex id of a pending report.",
+        )
+        .optional(),
     })
     .refine((d) => !!d.queryHash || (!!d.report && !!d.from && !!d.to), {
       message:
         "results needs report, from and to, or the queryHash of a pending report.",
       path: ["report"],
+    })
+    .refine((d) => !d.from || !d.to || Date.parse(d.from) < Date.parse(d.to), {
+      message: "from must be before to.",
+      path: ["from"],
     }),
 ]);
 

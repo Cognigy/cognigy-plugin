@@ -455,6 +455,10 @@ export function invalidConfigValues(
  * The platform accepts an empty goal (the editor's default), so a Track Goal
  * node could be saved that tracks nothing. Checked whenever goal is sent.
  */
+const GOAL_REFERENCE_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const STEP_ID = /^[0-9a-f]{24}$/i;
+
 function checkTrackGoal(config: Record<string, any>): string | undefined {
   const goal = config.goal;
   if (goal === undefined) return undefined;
@@ -465,8 +469,22 @@ function checkTrackGoal(config: Record<string, any>): string | undefined {
     goal.goalReferenceId.trim() !== "" &&
     Array.isArray(goal.stepIds) &&
     goal.stepIds.length > 0 &&
-    goal.stepIds.every((id: unknown) => typeof id === "string" && id !== "");
-  return valid
-    ? undefined
-    : "goal needs a non-empty goalReferenceId (the goal's referenceId) and stepIds with at least one step id";
+    goal.stepIds.every(
+      (id: unknown) => typeof id === "string" && id.trim() !== "",
+    );
+  if (!valid) {
+    return "goal needs a non-empty goalReferenceId (the goal's referenceId) and stepIds with at least one step id";
+  }
+  if (!GOAL_REFERENCE_ID.test(goal.goalReferenceId)) {
+    return "goal.goalReferenceId is the goal's referenceId (a UUID from manage_goals get), not its id";
+  }
+  if (!goal.stepIds.every((id: string) => STEP_ID.test(id))) {
+    return "goal.stepIds are the 24-hex ids of the goal's steps from manage_goals get";
+  }
+  const extra = Object.keys(goal).filter(
+    (k) => k !== "goalReferenceId" && k !== "stepIds",
+  );
+  return extra.length
+    ? `goal takes only goalReferenceId and stepIds, not ${extra.join(", ")}`
+    : undefined;
 }

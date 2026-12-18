@@ -72,11 +72,18 @@ describe("manage_goals schema", () => {
     for (const args of [
       { operation: "list" },
       { operation: "get", goalId: GOAL_ID },
-      { operation: "create", name: "Order refund", steps: [{ name: "A" }] },
+      {
+        operation: "create",
+        name: "Order refund",
+        steps: [
+          { name: "A", type: "start" },
+          { name: "B", type: "completion" },
+        ],
+      },
       { operation: "update", goalId: GOAL_ID, name: "Refunds" },
       { operation: "delete", goalId: GOAL_ID, confirm: true },
       { operation: "results", report: "goalsCompletionOverview", ...RANGE },
-      { operation: "results", queryHash: "h1" },
+      { operation: "results", queryHash: "ab12cd34" },
     ]) {
       expect(parse(args).success).toBe(true);
     }
@@ -192,7 +199,10 @@ describe("manage_goals", () => {
 
   it("creates a goal, sending step ids as _id and without retrying", async () => {
     const api = routedApi({ "POST /v2.0/goals": () => GOAL });
-    const steps = [{ name: "Refund requested", type: "start" }];
+    const steps = [
+      { name: "Refund requested", type: "start" },
+      { name: "Refunded", type: "completion" },
+    ];
     const res = await run(api, {
       operation: "create",
       name: "Order refund",
@@ -229,7 +239,10 @@ describe("manage_goals", () => {
         operation: "update",
         goalId: GOAL_ID,
         name: "Refunds",
-        steps: [{ id: STEP_ID, name: "Refund requested", type: "start" }],
+        steps: [
+          { id: STEP_ID, name: "Refund requested", type: "start" },
+          { name: "Refunded", type: "completion" },
+        ],
       },
       await declined(api),
     );
@@ -238,7 +251,10 @@ describe("manage_goals", () => {
       `/v2.0/goals/${GOAL_ID}`,
       {
         name: "Refunds",
-        steps: [{ _id: STEP_ID, name: "Refund requested", type: "start" }],
+        steps: [
+          { _id: STEP_ID, name: "Refund requested", type: "start" },
+          { name: "Refunded", type: "completion" },
+        ],
       },
       { params: { projectId: P }, noRetry: true },
     );
@@ -400,7 +416,7 @@ describe("manage_goals results", () => {
     expect(res.goal).toBe("Order refund");
   });
 
-  it("asks instead of guessing when several goals match", async () => {
+  it("lists similar goals instead of guessing when no name matches exactly", async () => {
     const api = routedApi({
       [`GET ${INSIGHTS}/v1.0/insights/goals-v2`]: () => ({
         _embedded: {
@@ -418,8 +434,9 @@ describe("manage_goals results", () => {
       ...RANGE,
     });
 
-    expect(res.error).toBe("goal_name_ambiguous");
+    expect(res.error).toBe("goal_has_no_results");
     expect(res.candidates).toEqual(["Refund A", "Refund B"]);
+    expect(res._hints.action).toMatch(/never pick one/);
     expect(api.post).not.toHaveBeenCalled();
   });
 
@@ -466,9 +483,9 @@ describe("manage_goals results", () => {
 
   it("loads a pending report by queryHash without starting another", async () => {
     const api = routedApi({
-      [report("h4")]: () => ({ status: "done", data: [] }),
+      [report("abcd1234")]: () => ({ status: "done", data: [] }),
     });
-    const res = await run(api, { operation: "results", queryHash: "h4" });
+    const res = await run(api, { operation: "results", queryHash: "abcd1234" });
 
     expect(res.result).toEqual([]);
     expect(api.post).not.toHaveBeenCalled();
@@ -530,5 +547,255 @@ describe("Track Goal node", () => {
       }),
     ).toBeUndefined();
     expect(invalidConfigValues(entry, { label: "x" })).toBeUndefined();
+  });
+});
+
+describe("manage_goals input and backend checks", () => {
+  const parse = (args: Record<string, unknown>) =>
+    manageGoalsSchema.safeParse({ projectId: P, ...args });
+  const START = { name: "Requested", type: "start" };
+  const DONE = { name: "Refunded", type: "completion" };
+  const GENERATE = `POST ${INSIGHTS}/v2.0/insights/reports/generate`;
+  const report = (hash: string) =>
+    `GET ${INSIGHTS}/v2.0/insights/reports/${hash}`;
+
+  beforeEach(() => {
+    goalReportPolling.sleep = async () => {};
+  });
+
+  it("refuses step lists a goal could never complete", () => {
+    for (const steps of [
+      [],
+      [START],
+      [{ name: "Middle" }, DONE],
+      [START, { name: "Middle" }],
+      [START, START, DONE],
+      [DONE, START],
+      [START, { name: "Middle", type: "completion" }, DONE],
+    ]) {
+      expect(parse({ operation: "create", name: "x", steps }).success).toBe(
+        false,
+      );
+      expect(
+        parse({ operation: "update", goalId: GOAL_ID, steps }).success,
+      ).toBe(false);
+    }
+    expect(
+      parse({
+        operation: "update",
+        goalId: GOAL_ID,
+        steps: [START, { name: "Middle" }, DONE],
+      }).success,
+    ).toBe(true);
+  });
+
+  it("refuses an update with nothing to change, without spending the backup offer", async () => {
+    expect(parse({ operation: "update", goalId: GOAL_ID }).success).toBe(false);
+    const api = routedApi({});
+    const h = handlersFor(api);
+    await expect(
+      h.handleToolCall("manage_goals", {
+        projectId: P,
+        operation: "update",
+        goalId: GOAL_ID,
+      }),
+    ).rejects.toThrow(/at least one of name, description or steps/);
+    const next = await h.handleToolCall("manage_goals", {
+      projectId: P,
+      operation: "update",
+      goalId: GOAL_ID,
+      name: "Refunds",
+    });
+    expect(next.error).toBe("backup_not_offered");
+  });
+
+  it("refuses step ids that belong to no step of the goal", async () => {
+    const foreign = "60d5ec49f1a2c8b1a4e0f0ff";
+    const api = routedApi({
+      [`GET /v2.0/goals/${GOAL_ID}`]: () => GOAL,
+    });
+    const res = await run(
+      api,
+      {
+        operation: "update",
+        goalId: GOAL_ID,
+        steps: [{ ...START, id: foreign }, DONE],
+      },
+      await declined(api),
+    );
+
+    expect(res).toMatchObject({
+      error: "goal_step_unknown",
+      stepIds: [foreign],
+    });
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+
+  it("reads the goal once for both its name and its step ids", async () => {
+    const api = routedApi({
+      [`GET /v2.0/goals/${GOAL_ID}`]: () => GOAL,
+      [`PATCH /v2.0/goals/${GOAL_ID}`]: () => ({}),
+    });
+    await run(
+      api,
+      {
+        operation: "update",
+        goalId: GOAL_ID,
+        steps: [{ ...START, id: STEP_ID }, DONE],
+      },
+      await declined(api),
+    );
+
+    expect(api.patch.mock.calls[0][1].name).toBe("Order refund");
+    expect(
+      api.get.mock.calls.filter(
+        (c: any[]) => c[0] === `/v2.0/goals/${GOAL_ID}`,
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("says a report expired when its queryHash is no longer known", async () => {
+    const api = routedApi({
+      [report("abcd1234")]: () => {
+        throw httpError(404, `${INSIGHTS}/v2.0/insights/reports/abcd1234`);
+      },
+    });
+    const res = await run(api, { operation: "results", queryHash: "abcd1234" });
+
+    expect(res.error).toBe("goal_report_expired");
+    expect(res._hints.action).toMatch(/report, from and to/);
+  });
+
+  it("names the Insights host when a goal report route is missing", async () => {
+    const api = routedApi({
+      [GENERATE]: () => {
+        throw httpError(404, `${INSIGHTS}/v2.0/insights/reports/generate`);
+      },
+    });
+    const res = await run(api, {
+      operation: "results",
+      report: "goalsCompletionOverview",
+      ...RANGE,
+    });
+
+    expect(res).toMatchObject({
+      error: "goal_results_unavailable",
+      insightsBaseUrl: INSIGHTS,
+    });
+  });
+
+  it("refuses a queryHash that is not hex, a blank name and from after to", () => {
+    expect(parse({ operation: "results", queryHash: "../x" }).success).toBe(
+      false,
+    );
+    expect(
+      parse({
+        operation: "results",
+        report: "goalsCompletionOverview",
+        ...RANGE,
+        name: "   ",
+      }).success,
+    ).toBe(false);
+    expect(
+      parse({
+        operation: "results",
+        report: "goalsCompletionOverview",
+        from: RANGE.to,
+        to: RANGE.from,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("reads a report status in any case", async () => {
+    const api = routedApi({
+      [GENERATE]: () => ({ queryHash: "abcd1234" }),
+      [report("abcd1234")]: () => ({ status: "DONE", data: [7] }),
+    });
+    const res = await run(api, {
+      operation: "results",
+      report: "goalsCompletionOverview",
+      ...RANGE,
+    });
+
+    expect(res.result).toEqual([7]);
+  });
+
+  it("answers odd backend shapes with a clear error", async () => {
+    const list = await run(routedApi({ "GET /v2.0/goals": () => null }), {
+      operation: "list",
+    });
+    const items = await run(
+      routedApi({ "GET /v2.0/goals": () => ({ items: "x" }) }),
+      { operation: "list" },
+    );
+    const get = await run(
+      routedApi({ [`GET /v2.0/goals/${GOAL_ID}`]: () => null }),
+      { operation: "get", goalId: GOAL_ID },
+    );
+    const lookup = await run(
+      routedApi({
+        [`GET ${INSIGHTS}/v1.0/insights/goals-v2`]: () => ({ items: "x" }),
+      }),
+      {
+        operation: "results",
+        report: "goalsCompletionOverview",
+        name: "Refund",
+        ...RANGE,
+      },
+    );
+
+    expect(list.error).toBe("unexpected_response");
+    expect(items).toMatchObject({ operation: "list", count: 0 });
+    expect(get.error).toBe("unexpected_response");
+    expect(lookup.error).toBe("goal_has_no_results");
+  });
+
+  it("does not hold a goal created in this session for a backup offer", async () => {
+    const api = routedApi({
+      "POST /v2.0/goals": () => GOAL,
+      [`GET /v2.0/goals/${GOAL_ID}`]: () => GOAL,
+      [`PATCH /v2.0/goals/${GOAL_ID}`]: () => ({}),
+    });
+    const h = handlersFor(api);
+    await h.handleToolCall("manage_goals", {
+      projectId: P,
+      operation: "create",
+      name: "Order refund",
+      steps: [START, DONE],
+    });
+    const res = await h.handleToolCall("manage_goals", {
+      projectId: P,
+      operation: "update",
+      goalId: GOAL_ID,
+      description: "New",
+    });
+
+    expect(res.error).toBeUndefined();
+    expect(api.patch).toHaveBeenCalled();
+  });
+
+  it("refuses extra keys and blank step ids in a Track Goal goal", () => {
+    const entry = getNodeEntry("trackGoal")!;
+    const ref = "11111111-1111-4111-8111-111111111111";
+    expect(
+      invalidConfigValues(entry, {
+        goal: { goalReferenceId: ref, stepIds: [STEP_ID], evil: "<x>" },
+      }),
+    ).toMatch(/only goalReferenceId and stepIds/);
+    expect(
+      invalidConfigValues(entry, {
+        goal: { goalReferenceId: GOAL_ID, stepIds: [STEP_ID] },
+      }),
+    ).toMatch(/a UUID from manage_goals get/);
+    expect(
+      invalidConfigValues(entry, {
+        goal: { goalReferenceId: ref, stepIds: ["step-1"] },
+      }),
+    ).toMatch(/24-hex ids/);
+    expect(
+      invalidConfigValues(entry, {
+        goal: { goalReferenceId: ref, stepIds: ["  "] },
+      }),
+    ).toMatch(/goalReferenceId/);
   });
 });

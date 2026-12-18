@@ -24,10 +24,11 @@ Everything goes through `manage_goals { operation, projectId, ... }`.
 
 - Before `create`, `list` with the name: goal names are unique in a project.
 - `create { name, description?, steps? }`. Write the steps in order and set `type: "start"` on
-  the first and `type: "completion"` on the last.
+  the first and `type: "completion"` on the last, with no `type` on the steps in between. Other
+  step lists are refused.
 - `update` replaces the whole step list when `steps` is passed. `get` first, send every step
-  you keep with its `id`, add new steps without one. A step left out is removed: say so
-  before you remove one.
+  you keep with its `id`, add new steps without one. Ids that are not this goal's steps are
+  refused (`goal_step_unknown`). A step left out is removed: say so before you remove one.
 - To rename or change the description only, pass just that field.
 - If `update` fails, tell the user the error. Never delete and recreate the goal instead: that
   gives it and its steps new ids, so its Track Goal nodes stop counting and its results start
@@ -72,9 +73,12 @@ A Track Goal node records that a conversation reached one or more steps of a goa
 
 - `from` and `to` are ISO 8601 date-times. Work them out from the user's words ("last 7 days")
   and say which range you used.
-- `name` limits the report to one goal. A name that matches several goals returns
-  `goal_name_ambiguous` with the candidates: ask the user, never pick one.
+- `from` must be before `to`.
+- `name` limits the report to one goal and must match its name exactly. Otherwise
+  `goal_has_no_results` lists similar names as `candidates`: ask the user, never pick one.
 - A `pending` result carries a `queryHash`: call `results { queryHash }` again to load it.
+  `goal_report_expired` means Insights no longer has it: run `results { report, from, to }`
+  again.
 - Report the numbers as returned. Don't compute rates or totals the report does not contain.
 - Results need PostgreSQL Insights. `goal_results_unavailable` means this environment has none:
   say so instead of retrying.

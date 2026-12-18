@@ -1395,6 +1395,7 @@ export class ToolHandlers {
       "flowId",
       "id",
       "componentId",
+      "goalId",
       "projectId",
     ]) {
       const value = args?.[key];
@@ -10296,9 +10297,15 @@ export class ToolHandlers {
   async handleManageGoals(args: any): Promise<any> {
     const data = schemas.manageGoalsSchema.parse(args);
     const run = () => manageGoals(this.apiClient, this.insightsBaseUrl, data);
-    return data.operation === "update" || data.operation === "delete"
-      ? this.forGoal(data.goalId, run)
-      : run();
+    if (data.operation === "update" || data.operation === "delete") {
+      return this.forGoal(data.goalId, run);
+    }
+    const result = await run();
+    // A goal made in this session is in no backup, so changing it needs no offer.
+    if (data.operation === "create" && typeof result?.id === "string") {
+      this.resourcesCreatedThisSession.add(result.id);
+    }
+    return result;
   }
 
   /**
