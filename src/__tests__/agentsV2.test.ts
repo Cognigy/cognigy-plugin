@@ -1019,6 +1019,68 @@ describe("manage_agent_components", () => {
     expect(api.post).toHaveBeenCalledTimes(3);
   });
 
+  it("replaces a Flow Tool's result instead of merging the old fields in", async () => {
+    const flowId = "6b119f7894cc15c697b9aa0c";
+    const nodeId = "6b119f7894cc15c697b9aa11";
+    const api = routedApi({
+      [`GET /v2.0/flows/${flowId}/chart/nodes/${nodeId}`]: () => ({
+        _id: nodeId,
+        type: "resolveToolResultFinal",
+        config: {
+          resultType: "json",
+          resultJson: { status: "{{context.s}}", address: "{{context.a}}" },
+        },
+      }),
+      [`PATCH /v2.0/flows/${flowId}/chart/nodes/${nodeId}`]: () => ({}),
+    });
+    await handlers(api).handleManageFlowNodes({
+      operation: "update",
+      flowId,
+      nodeId,
+      config: { resultJson: { status: "{{context.s}}" } },
+    });
+    expect(api.patch.mock.calls[0][1].config).toEqual({
+      resultType: "json",
+      resultJson: { status: "{{context.s}}" },
+    });
+  });
+
+  it("saves an updated Flow Tool's parameter names as their keys", async () => {
+    const api = routedApi({
+      [`GET ${V1}/v1/tools/tool-1`]: () => ({
+        id: "tool-1",
+        source: "toolFlow",
+        parameters: [],
+      }),
+      [`PATCH ${V1}/v1/tools/tool-1`]: (body: any) => ({
+        id: "tool-1",
+        ...body,
+      }),
+    });
+    const h = handlers(api);
+    await h.handleToolCall("manage_snapshots", {
+      operation: "decline",
+      projectId: ID.project,
+    });
+    await h.handleToolCall("manage_agent_components", {
+      operation: "update",
+      component: "tool",
+      projectId: ID.project,
+      componentId: "tool-1",
+      config: {
+        parameters: [
+          {
+            key: "orderId",
+            name: "Order ID",
+            mode: "aiFilled",
+            type: "string",
+          },
+        ],
+      },
+    });
+    expect(api.patch.mock.calls[0][1].parameters[0].name).toBe("orderId");
+  });
+
   it("passes a node refusal on in a Flow that is not a Flow Tool's", async () => {
     const flowId = "6b119f7894cc15c697b9aa0c";
     const api = routedApi({

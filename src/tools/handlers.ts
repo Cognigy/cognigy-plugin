@@ -3997,10 +3997,7 @@ export class ToolHandlers {
             `${base}/${data.componentId}`,
             { params },
           );
-          if (Array.isArray(body.parameters)) {
-            if (current?.source === "toolFlow")
-              body.parameters = flowToolParameters(body.parameters);
-          } else {
+          if (!Array.isArray(body.parameters)) {
             // Keep the fields the rebuild leaves out, e.g. a Flow argument's default.
             const prior = new Map<string, any>(
               (current?.parameters ?? []).map((p: any) => [p.key, p]),
@@ -4010,6 +4007,8 @@ export class ToolHandlers {
               body.parameters,
             ).map((p) => ({ ...prior.get(p.key), ...p }));
           }
+          if (current?.source === "toolFlow")
+            body.parameters = flowToolParameters(body.parameters);
         }
         const updated: any = await this.apiClient.patch(
           `${base}/${data.componentId}`,
@@ -7635,6 +7634,12 @@ export class ToolHandlers {
           } else {
             const transformed = transformConfigForApi(nodeType, data.config);
             patchPayload.config = deepMerge(existingConfig, transformed);
+            // A Flow Tool's result is one document too: merging would keep fields it dropped.
+            if (
+              nodeType.startsWith("resolveToolResult") &&
+              transformed.resultJson !== undefined
+            )
+              patchPayload.config.resultJson = transformed.resultJson;
             // A card is a whole document: merging would keep keys the new card
             // dropped (and raw-card keys on legacy unwrapped nodes), so replace it.
             const card = transformed.say?._cognigy?._default?._adaptiveCard;
