@@ -116,7 +116,7 @@ A **pre-turn** Flow runs before every answer and can rewrite the message or add 
 
 - **Voice:** on a call a session start Flow runs without the caller: it can load data, but a Question node can't collect an answer (ask for consent in the agent's greeting instead). A session start entry may carry `voice: { start: "beforeGreeting" | "whileGreeting", timeoutMs: 1000–30000, delivery: "background" | "instruction" | "spoken" }`. `beforeGreeting` (default) greets once the Flow is done; `whileGreeting` greets at once and `delivery` says how the Flow's result reaches the call.
 - **Where they run:** chat endpoints run both. Bandwidth, Twilio, Avaya, Alexa, the CXone webhook and the A2A and MCP servers skip both, and which Cognigy Voice calls run them depends on the release: check the docs (docs-lookup skill) when the user's channel is voice.
-- **Switched off:** a hook runs only where the organization has the feature on. The platform saves the hook either way, so after setting one test it with `talk_to_agent` in a new session (no `sessionId`). If the agent answers as if there were no Flow, tell the user to ask Cognigy support to turn hooks on.
+- **Switched off:** a hook runs only where the organization has the feature on. The platform saves the hook either way, so after setting one test it with `talk_to_agent` in a new session (no `sessionId`), then read the project logs (`list_resources { resourceType: "log", projectId }`) for "session start Flow started" or "pre-Turn Flow started". When neither appears, tell the user to ask Cognigy support to turn hooks on.
 - **Not available** (`session_start_unavailable`, or a warning that the hook did not stick): the environment is older than Cognigy 2026.25. Tell the user.
 
 ### A Flow as a tool (Flow Tool)
