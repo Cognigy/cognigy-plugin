@@ -1082,7 +1082,7 @@
           },
           "nodeType": {
             "type": "string",
-            "description": "Node type key (required for create). The authoritative set comes from the server node registry; an unsupported value returns an error listing the current types. Common types: say, question, ifThenElse, lookup, setSessionContext, code, goTo, sleep, wait (Wait for Input), httpRequest. CXone Agent Copilot: cxOneSendCopilotStatus. xApp nodes: initAppSession, showXAppAdaptiveCard, showXAppHtml, setXAppState, getXAppSessionPin."
+            "description": "Node type key (required for create). Common types: say, question, ifThenElse, lookup, setSessionContext, code, goTo, sleep, wait (Wait for Input), httpRequest. CXone Agent Copilot: cxOneSendCopilotStatus. xApp nodes: initAppSession, showXAppAdaptiveCard, showXAppHtml, setXAppState, getXAppSessionPin."
           },
           "label": {
             "type": "string",
@@ -2375,7 +2375,7 @@
     },
     {
       "name": "manage_agent",
-      "description": "Create and configure AI Agents, the kind to build wherever check_capabilities reports aiAgents available (legacy AI Agents use create_ai_agent / update_ai_agent). create makes an agent with its settings, skills and tools, plus a REST endpoint for talk_to_agent. update changes only the settings passed, while manage_agent_components attaches and detaches the skills and tools. A voice model makes calls run speech-to-speech (S2S) on GPT Live; voice_prompt and preview_voice_prompt read and try its voice prompt. get_system_prompt, save_system_prompt, reset_system_prompt and preview_system_prompt read and edit the agent's custom system prompt where the environment offers one. create_flow makes the Flow for a pre-turn hook or an Execute Tool Flow tool, with its closing node in place. Read an agent with get_resource and mark it for deletion with delete_resource { resourceType: 'agent', id, projectId }. Returns the agent summary; create also returns endpointUrl and use.",
+      "description": "Create and configure AI Agents, the kind to build wherever check_capabilities reports aiAgents available (legacy AI Agents use create_ai_agent / update_ai_agent). create makes an agent with its settings, skills and tools, plus a REST endpoint for talk_to_agent. update changes only the settings passed; manage_agent_components attaches the skills and tools. A voice model makes calls run speech-to-speech (S2S) on GPT Live; voice_prompt and preview_voice_prompt read and try its voice prompt. get_system_prompt, save_system_prompt, reset_system_prompt and preview_system_prompt read and edit the agent's custom system prompt where the environment offers one. create_flow makes the Flow for a pre-turn hook (or a deprecated Execute Tool Flow tool), with its closing node in place. Read an agent with get_resource and mark it for deletion with delete_resource { resourceType: 'agent', id, projectId }. Returns the agent summary; create also returns endpointUrl and use.",
       "annotations": {
         "title": "Manage AI Agent",
         "readOnlyHint": false,
@@ -2410,7 +2410,7 @@
               "preTurn",
               "tool"
             ],
-            "description": "create_flow only. preTurn: a pre-turn hook Flow ending in Continue to AI Agent. tool: a Flow for the execute-tool-flow builtin tool, ending in Tool Result."
+            "description": "create_flow only. preTurn: a pre-turn hook Flow ending in Continue to AI Agent. tool: for the deprecated execute-tool-flow builtin, ending in Tool Result."
           },
           "answer": {
             "type": "string",
@@ -2607,7 +2607,7 @@
     },
     {
       "name": "manage_agent_components",
-      "description": "Manage the building blocks of AI Agents: skills, tools, MCP servers, brand personas and voice_settings. They live in the project, and agents point at the skills and tools by referenceId. catalog lists the skills or tools the platform ships, with their parameters; list, get, create, update and delete manage one component; attach and detach add or remove a skill or tool on an agent (create with agentId also attaches); discover_tools lists an MCP server's remote tools and sync_tools imports or removes them as tools. voice_settings is one agent's speech and call behaviour: get, create or update (both upsert) and delete (back to defaults) take agentId, not componentId. delete is permanent and detaches the component from every agent. Legacy AI Agents use create_tool / update_tool instead. Returns component summaries (id, referenceId, name), or the full record for get.",
+      "description": "Manage the building blocks of AI Agents: skills, tools, MCP servers, brand personas and voice_settings. They live in the project; agents point at the skills and tools by referenceId. catalog lists the skills or tools the platform ships, with their parameters; list, get, create, update and delete manage one component; attach and detach add or remove a skill or tool on an agent (create with agentId also attaches); discover_tools lists an MCP server's remote tools and sync_tools imports or removes them as tools. A Flow Tool (source 'toolFlow') runs its own Flow; create and get return its flowId. voice_settings is one agent's speech and call behaviour: get, create or update (both upsert) and delete (back to defaults) take agentId, not componentId. delete is permanent and detaches the component from every agent. Legacy AI Agents use create_tool / update_tool. Returns component summaries (id, referenceId, name), or the full record (get).",
       "annotations": {
         "title": "Manage AI Agent Components",
         "readOnlyHint": false,
@@ -2658,7 +2658,7 @@
           },
           "config": {
             "type": "object",
-            "description": "create/update body; shapes per component are in the agent-creation skill. A builtin tool is { builtinSlug, name, description, parameters: { <key>: value | { mode: 'dynamic' | 'aiFilled', value } } } with keys from catalog. An MCP server is { name, url, authType: none | oAuth2 | customHeader, headers?, authConnectionReferenceId? }; oAuth2 and customHeader need the Connection's authConnectionReferenceId. voice_settings: the keys its get shows."
+            "description": "create/update body (shapes: agent-creation skill). A builtin tool is { builtinSlug, name, description, parameters: { <key>: value | { mode: 'dynamic' | 'aiFilled', value } } } with keys from catalog. A Flow Tool: { source: 'toolFlow', name, description, parameters: [{ key, description, mode: 'aiFilled', type }] }. An MCP server: { name, url, authType: none | oAuth2 | customHeader, headers?, ... }. voice_settings: the keys its get shows."
           },
           "import": {
             "type": "array",
