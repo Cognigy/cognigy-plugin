@@ -2,7 +2,7 @@ import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 import { ToolHandlers } from "../tools/handlers.js";
 import { manageGoalsSchema } from "../schemas/tools.js";
 import { goalReportPolling } from "../tools/goals.js";
-import { getNodeEntry } from "../tools/nodeRegistry.js";
+import { getNodeEntry, invalidConfigValues } from "../tools/nodeRegistry.js";
 
 const ORIGIN = "https://api-trial.cognigy.ai";
 const INSIGHTS = "https://insights-api-trial.cognigy.ai";
@@ -509,5 +509,26 @@ describe("Track Goal node", () => {
       type: "trackGoal",
       requiredConfigKeys: ["goal"],
     });
+  });
+
+  it("refuses a goal that tracks nothing, on create and update", () => {
+    const entry = getNodeEntry("trackGoal")!;
+    const ref = "11111111-1111-4111-8111-111111111111";
+    for (const goal of [
+      { goalReferenceId: "", stepIds: [] },
+      { goalReferenceId: ref, stepIds: [] },
+      { goalReferenceId: "", stepIds: [STEP_ID] },
+      { goalReferenceId: ref, stepIds: [""] },
+      { stepIds: [STEP_ID] },
+      null,
+    ]) {
+      expect(invalidConfigValues(entry, { goal })).toMatch(/goalReferenceId/);
+    }
+    expect(
+      invalidConfigValues(entry, {
+        goal: { goalReferenceId: ref, stepIds: [STEP_ID] },
+      }),
+    ).toBeUndefined();
+    expect(invalidConfigValues(entry, { label: "x" })).toBeUndefined();
   });
 });

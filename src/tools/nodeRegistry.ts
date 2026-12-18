@@ -31,6 +31,8 @@ export interface NodeRegistryEntry {
   requiredConfigKeys: string[];
   /** Exact values accepted for a key (case-sensitive); checked on create and update. */
   allowedConfigValues?: Record<string, string[]>;
+  /** Checks a key's value beyond its presence, on create and update; returns why it is invalid. */
+  checkConfigValues?: (config: Record<string, any>) => string | undefined;
 }
 
 export const NODE_REGISTRY: Record<string, NodeRegistryEntry> = {
@@ -385,6 +387,7 @@ export const NODE_REGISTRY: Record<string, NodeRegistryEntry> = {
     placement: "flow",
     configKeys: ["goal"],
     requiredConfigKeys: ["goal"],
+    checkConfigValues: checkTrackGoal,
   },
 
   setSessionConfig: {
@@ -443,5 +446,27 @@ export function invalidConfigValues(
       ([k, allowed]) => config[k] !== undefined && !allowed.includes(config[k]),
     )
     .map(([k, allowed]) => `${k} must be one of ${allowed.join(", ")}`);
+  const checked = entry.checkConfigValues?.(config);
+  if (checked) bad.push(checked);
   return bad.length > 0 ? bad.join("; ") : undefined;
+}
+
+/**
+ * The platform accepts an empty goal (the editor's default), so a Track Goal
+ * node could be saved that tracks nothing. Checked whenever goal is sent.
+ */
+function checkTrackGoal(config: Record<string, any>): string | undefined {
+  const goal = config.goal;
+  if (goal === undefined) return undefined;
+  const valid =
+    typeof goal === "object" &&
+    goal !== null &&
+    typeof goal.goalReferenceId === "string" &&
+    goal.goalReferenceId.trim() !== "" &&
+    Array.isArray(goal.stepIds) &&
+    goal.stepIds.length > 0 &&
+    goal.stepIds.every((id: unknown) => typeof id === "string" && id !== "");
+  return valid
+    ? undefined
+    : "goal needs a non-empty goalReferenceId (the goal's referenceId) and stepIds with at least one step id";
 }

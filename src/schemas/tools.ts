@@ -1535,7 +1535,10 @@ export type ManageSimulationsInput = z.infer<typeof manageSimulationsSchema>;
 // manage_goals: goal definitions (service-api) and goal results (Insights)
 // ---------------------------------------------------------------------------
 
-/** service-insights-api's goal report queries (PostgreSQL Insights). */
+/**
+ * service-insights-api's goal report queries (PostgreSQL Insights) that read
+ * Goals events; keep in step with `GOAL_REPORTS` in its packages/goals-skill.
+ */
 export const GOAL_REPORTS = [
   "goalsCompletionOverview",
   "goalsPerformanceOverview",

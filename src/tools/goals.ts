@@ -3,6 +3,11 @@
  * `/v2.0/goals`; goal results through service-insights-api's reports, which
  * are PostgreSQL Insights only and live on the Insights host
  * (`insights-api-<env>`, see `insightsBaseUrl` in config.ts).
+ *
+ * AI Assist has the same results logic in service-insights-api's
+ * `packages/goals-skill`, whose contract.spec.ts checks it against the
+ * service. When the report list, the goal filter or the report routes change
+ * there, change them here too.
  */
 import type { CognigyApiClient } from "../api/client.js";
 import type { ManageGoalsInput } from "../schemas/tools.js";
