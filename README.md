@@ -381,8 +381,8 @@ https://wttr.in/Berlin?format=j1, then ask it what the weather is.
 - `manage_agent` creates and updates an agent: role, description, instructions, LLM and its
   settings, knowledge, guardrails, a pre-turn hook Flow, a brand persona, and the custom system
   prompt where the environment offers it.
-- `manage_agent_components` manages skills, tools (from the builtin catalog), MCP servers and
-  brand personas, and attaches skills and tools to agents. Its `voice_settings` component is an
+- `manage_agent_components` manages skills, tools (from the builtin catalog, or Flow Tools that
+  run their own Flow, built with `manage_flow_nodes`), MCP servers and brand personas, and attaches skills and tools to agents. Its `voice_settings` component is an
   agent's speech (TTS, STT, NiCE-provided or the project's own credential) and call behaviour
   (greeting, barge-in, silence).
 - Speech-to-speech (S2S, also called voice-to-voice or V2V): `manage_agent` takes a `gpt-live-1` voice model, a voice and a voice prompt, and

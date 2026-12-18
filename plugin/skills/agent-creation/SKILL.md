@@ -81,7 +81,7 @@ Components live in the project; an agent points at skills and tools by `referenc
   - `mode: "dynamic"` — you fix the value now (a URL, a method). `mode: "aiFilled"` — the LLM fills it per turn (a query, a payload). A plain value (`url: "https://…"`) makes the parameter dynamic; pass `{ mode: "aiFilled" }` to leave it to the LLM.
   - `description` tells the LLM when to call the tool; write it for that.
   - Parameters of type `connection` hold credentials. Never invent them: the user picks the Connection in the agent editor.
-  - Common ones: `http-request` (call an API), `knowledge-search`, `send-email`, `handoff-to-flow`, `execute-tool-flow` (see "A Flow as a tool"); for voice agents `voice-hangup`, `voice-transfer`. Speech and call behaviour are the agent's `voice_settings` component, not a tool (voice-gateway-setup skill).
+  - Common ones: `http-request` (call an API), `knowledge-search`, `send-email`, `handoff-to-flow`; for Flow logic build a Flow Tool (see "A Flow as a tool"); for voice agents `voice-hangup`, `voice-transfer`. Speech and call behaviour are the agent's `voice_settings` component, not a tool (voice-gateway-setup skill).
 - **Skills:** `catalog { component: "skill" }` for the builtin ones (`config: { builtinSlug }`), or your own:
   `create { component: "skill", projectId, agentId, config: { name, description, instructions, bundledTools?: [tool referenceIds], resources?: [{ path, content, encoding: "utf8" }] } }`.
   `update { component: "skill", componentId, config: { bundledTools } }` replaces the skill's whole tool list. A bundled tool does not need to be attached to the agent: the agent gets it when it loads the skill.
@@ -114,15 +114,20 @@ A pre-turn Flow runs before every answer and can rewrite the message or add cont
 2. Add the Flow's logic with manage_flow_nodes (flow-nodes skill): `mode: "append"` on the Start node (`startNodeId`) or on the node before, so Continue stays last. Set Continue's `turnContext` (label → value pairs the agent sees with the message) or `text` with manage_flow_nodes `update` on `closingNodeId`.
 3. Set the hook: `manage_agent { operation: "update", agentId, projectId, hooks: { preTurn: [{ handler: { kind: "conversationFlow", flowReferenceId } }] } }`.
 
-### A Flow as a tool (Execute Tool Flow)
+### A Flow as a tool (Flow Tool)
 
-Use it when a tool needs Flow logic (several API calls, Code nodes, branching). The agent calls the tool, the Flow runs, and its **Tool Result** answer is what the call returns.
+Use a Flow Tool when a tool needs Flow logic (several API calls, Code nodes, branching, or only some fields of an API answer may reach the agent). The tool owns its own Flow: the agent calls the tool, the Flow runs, and its **Tool Result** node's result is all the call returns. Like any tool, one Flow Tool can be attached to several agents.
 
-1. `manage_agent { operation: "create_flow", projectId, flowType: "tool", name, answer? }` makes the Flow with its closing Tool Result node. The call's arguments arrive in the Flow as `input.data.toolArgs`; `answer` (CognigyScript) is what the agent gets back, by default the arguments as JSON.
-2. Add the logic with manage_flow_nodes (`mode: "append"` on `startNodeId`, Tool Result stays last) and set the real answer with manage_flow_nodes `update { nodeId: closingNodeId, config: { answer } }`.
-3. Add the tool: `manage_agent_components { operation: "create", component: "tool", projectId, agentId, config: { builtinSlug: "execute-tool-flow", name, description, parameters: { flowReferenceId, <argument>: { mode: "aiFilled", description } } } }`. Every parameter besides `flowReferenceId` is an argument: `aiFilled` ones the LLM fills, a plain value is fixed. The `description` tells the LLM when to call the tool.
+1. `manage_agent_components { operation: "create", component: "tool", projectId, agentId, config: { source: "toolFlow", name, description, parameters: [{ key, description, mode: "aiFilled", type: "string" }] } }` makes the tool and its Flow, which already holds Start and Tool Result (`flowId`, `startNodeId`, `closingNodeId` in the result). `key` is the argument the LLM fills and the Flow reads (letters, digits, `_`, no spaces), `description` tells the LLM what to put in, `type` is `string`, `number`, `boolean`, `object` or `array`; pass `parameters: []` for a tool without input. The `description` tells the LLM when to call the tool. Names are unique among the project's tools.
+2. Build the logic with manage_flow_nodes (flow-nodes skill): the first node `mode: "append"` on `startNodeId`, each next one on the node before it, so Tool Result stays last. The arguments are in `input.toolArgs.<key>`.
+3. Set what the tool returns: manage_flow_nodes `update { nodeId: closingNodeId, config: { resultType: "json", resultJson: { "<field>": "{{context.<path>}}" } } }`, or `resultType: "text"` with `resultText`. The Flow's context is not returned, only this result.
 
-A Flow that ends without Tool Result answers "The flow finished without returning an answer."; a failed one "The flow failed before returning an answer." Neither Flow kind can wait for the user (no Question nodes).
+- **Find or reuse one:** `list { component: "tool" }` shows Flow Tools as `source: "toolFlow"`; `get` adds the Flow's `flowId`. Attach an existing one with `attach`. Renaming the tool renames its Flow; deleting it deletes its Flow too.
+- **Not available** (`flow_tools_unavailable`): tell the user. On that environment only the deprecated Execute Tool Flow tool runs Flows as tools.
+- **Execute Tool Flow (deprecated since Cognigy 2026.25):** only when the user asks for it by name. `manage_agent { operation: "create_flow", flowType: "tool", name }` makes its Flow (arguments in `input.data.toolArgs`, closing node answer `config: { answer }`), then `create { component: "tool", config: { builtinSlug: "execute-tool-flow", name, description, parameters: { flowReferenceId, <argument>: { mode: "aiFilled", description } } } }`.
+- **Move an Execute Tool Flow tool to a Flow Tool** (no automatic conversion yet): read the old Flow (`manage_flow_nodes list` and `get` per node), create the Flow Tool with the same description and arguments under a new name (tool names are unique), recreate each node in the same order and branch with its config, changing `input.data.toolArgs` to `input.toolArgs` and the closing `answer` to the Tool Result's result. Then swap it wherever the old tool was used: `attach` the Flow Tool and `detach` the old tool on each agent that had it attached, and in each skill whose `bundledTools` lists the old tool, `update` the list with the Flow Tool in its place (the update replaces the whole list, so keep the other entries). Test with `talk_to_agent`. Leave the old tool and Flow in the project until the user deletes them.
+
+A Flow that ends without Tool Result answers "The flow finished without returning an answer."; a failed one "The flow failed before returning an answer." A tool's Flow can't wait for the user (no Question nodes).
 
 ### Custom system prompt
 
