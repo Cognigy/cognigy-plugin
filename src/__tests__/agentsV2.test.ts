@@ -634,6 +634,21 @@ describe("manage_agent", () => {
     expect(r._hints.warning).toContain("did not stick");
   });
 
+  it("refuses an empty or misspelled hooks block, which an older service-agents reads as clear", async () => {
+    const api = routedApi({});
+    for (const hooks of [{}, { preSession: [] }]) {
+      await expect(
+        handlers(api).handleManageAgent({
+          operation: "update",
+          agentId: ID.agent,
+          projectId: ID.project,
+          hooks,
+        }),
+      ).rejects.toThrow();
+    }
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+
   it("creates nothing where AI Agents are unavailable", async () => {
     const api = routedApi({
       [`GET ${V1}/v1/agents`]: () => {

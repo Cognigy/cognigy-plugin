@@ -1129,10 +1129,16 @@ const agentSettingsSchema = {
         .optional(),
     })
     .optional(),
+  // An older service-agents reads any hooks object without preTurn as "clear
+  // it", so an empty or misspelled block is refused rather than sent.
   hooks: z
     .object({
       preTurn: z.array(z.record(z.string(), z.any())).optional(),
       sessionStart: z.array(z.record(z.string(), z.any())).optional(),
+    })
+    .strict()
+    .refine((h) => h.preTurn || h.sessionStart, {
+      message: "Name preTurn or sessionStart, or pass null to remove both.",
     })
     .nullable()
     .optional(),
