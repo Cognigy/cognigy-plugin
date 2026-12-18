@@ -517,6 +517,123 @@ describe("manage_agent", () => {
     expect(r._hints.action).toContain('builtinSlug: "execute-tool-flow"');
   });
 
+  it("keeps the closing node the platform starts a hook Flow with, adding none", async () => {
+    const api = routedApi({
+      [`POST /v2.0/flows`]: (body) => ({
+        _id: "f1",
+        referenceId: "r1",
+        ...body,
+      }),
+      [`GET /v2.0/flows/f1/chart`]: () => ({
+        nodes: [
+          { _id: "final-1", type: "agentV2SessionStartContinueToAgentFinal" },
+          { _id: "start-1", type: "start" },
+        ],
+      }),
+    });
+    const r: any = await handlers(api).handleToolCall("manage_agent", {
+      operation: "create_flow",
+      projectId: ID.project,
+      flowType: "sessionStart",
+      name: "Consent",
+    });
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post.mock.calls[0][1].kind).toBe("entryFlow");
+    expect(r).toMatchObject({
+      startNodeId: "start-1",
+      closingNodeId: "final-1",
+    });
+    expect(r._hints.action).toContain(
+      'hooks: { sessionStart: [{ handler: { kind: "conversationFlow", flowReferenceId: "r1" } }] }',
+    );
+  });
+
+  it("sets the answer on the platform's Tool Result instead of adding a second one", async () => {
+    const api = routedApi({
+      [`POST /v2.0/flows`]: (body) => ({
+        _id: "f1",
+        referenceId: "r1",
+        ...body,
+      }),
+      [`GET /v2.0/flows/f1/chart`]: () => ({
+        nodes: [
+          { _id: "start-1", type: "start" },
+          { _id: "final-1", type: "agentV2ResolveToolActionFinal" },
+        ],
+      }),
+      [`GET /v2.0/flows/f1/chart/nodes/final-1`]: () => ({
+        config: { shareConversationHistory: "none" },
+      }),
+      [`PATCH /v2.0/flows/f1/chart/nodes/final-1`]: () => ({}),
+    });
+    const r: any = await handlers(api).handleToolCall("manage_agent", {
+      operation: "create_flow",
+      projectId: ID.project,
+      flowType: "tool",
+      name: "Order lookup",
+      answer: "{{context.status}}",
+    });
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.patch.mock.calls[0][1]).toEqual({
+      config: {
+        shareConversationHistory: "none",
+        answer: "{{context.status}}",
+      },
+    });
+    expect(r.closingNodeId).toBe("final-1");
+  });
+
+  it("says so when the environment has no session start Flows", async () => {
+    const api = routedApi({
+      [`POST /v2.0/flows`]: () => {
+        throw httpError(400, "kind must be one of ...");
+      },
+    });
+    const r: any = await handlers(api).handleToolCall("manage_agent", {
+      operation: "create_flow",
+      projectId: ID.project,
+      flowType: "sessionStart",
+      name: "Consent",
+    });
+    expect(r).toMatchObject({
+      error: "session_start_unavailable",
+      changed: false,
+    });
+  });
+
+  it("sends the stored pre-turn hook with a session start hook, and flags one that did not stick", async () => {
+    const preTurn = [
+      { handler: { kind: "conversationFlow", flowReferenceId: "p1" } },
+    ];
+    const sessionStart = [
+      { handler: { kind: "conversationFlow", flowReferenceId: "s1" } },
+    ];
+    const api = routedApi({
+      [`GET ${V1}/v1/agents/${ID.agent}`]: () => ({
+        ...agentRecord,
+        hooks: { preTurn },
+      }),
+      // An older service-agents keeps only preTurn.
+      [`PATCH ${V1}/v1/agents/${ID.agent}`]: (body: any) => ({
+        ...agentRecord,
+        hooks: { preTurn: body.hooks.preTurn },
+      }),
+    });
+    const h = handlers(api);
+    await h.handleToolCall("manage_snapshots", {
+      operation: "decline",
+      projectId: ID.project,
+    });
+    const r: any = await h.handleToolCall("manage_agent", {
+      operation: "update",
+      agentId: ID.agent,
+      projectId: ID.project,
+      hooks: { sessionStart },
+    });
+    expect(api.patch.mock.calls[0][1].hooks).toEqual({ preTurn, sessionStart });
+    expect(r._hints.warning).toContain("did not stick");
+  });
+
   it("creates nothing where AI Agents are unavailable", async () => {
     const api = routedApi({
       [`GET ${V1}/v1/agents`]: () => {

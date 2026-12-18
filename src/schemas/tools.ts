@@ -1130,7 +1130,10 @@ const agentSettingsSchema = {
     })
     .optional(),
   hooks: z
-    .object({ preTurn: z.array(z.record(z.string(), z.any())) })
+    .object({
+      preTurn: z.array(z.record(z.string(), z.any())).optional(),
+      sessionStart: z.array(z.record(z.string(), z.any())).optional(),
+    })
     .nullable()
     .optional(),
   // No "": the UI marks the brand persona required and can't save an agent without one.
@@ -1190,7 +1193,7 @@ export const manageAgentSchema = z.discriminatedUnion("operation", [
   z.object({
     operation: z.literal("create_flow"),
     projectId: idSchema,
-    flowType: z.enum(["preTurn", "tool"]),
+    flowType: z.enum(["preTurn", "sessionStart", "tool"]),
     name: z.string().min(1).max(200),
     answer: z.string().min(1).optional(),
   }),
