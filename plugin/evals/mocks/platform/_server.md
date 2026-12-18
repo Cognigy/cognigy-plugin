@@ -24,6 +24,7 @@ tools:
     manage_agent,
     manage_agent_components,
     manage_simulations,
+    manage_goals,
   ]
 abort_when: Never abort the run.
 ---
