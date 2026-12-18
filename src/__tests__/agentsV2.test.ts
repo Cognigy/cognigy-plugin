@@ -1081,6 +1081,48 @@ describe("manage_agent_components", () => {
     expect(api.patch.mock.calls[0][1].parameters[0].name).toBe("orderId");
   });
 
+  it("saves the keys as names after a map-shaped Flow Tool parameter update", async () => {
+    const api = routedApi({
+      [`GET ${V1}/v1/tools/tool-1`]: () => ({
+        id: "tool-1",
+        source: "toolFlow",
+        parameters: [
+          {
+            key: "orderId",
+            name: "Order ID",
+            mode: "aiFilled",
+            type: "string",
+          },
+        ],
+      }),
+      [`PATCH ${V1}/v1/tools/tool-1`]: (body: any) => ({
+        id: "tool-1",
+        ...body,
+      }),
+    });
+    const h = handlers(api);
+    await h.handleToolCall("manage_snapshots", {
+      operation: "decline",
+      projectId: ID.project,
+    });
+    await h.handleToolCall("manage_agent_components", {
+      operation: "update",
+      component: "tool",
+      projectId: ID.project,
+      componentId: "tool-1",
+      config: {
+        parameters: {
+          orderId: { mode: "aiFilled", description: "The order number" },
+        },
+      },
+    });
+    expect(api.patch.mock.calls[0][1].parameters[0]).toMatchObject({
+      key: "orderId",
+      name: "orderId",
+      mode: "aiFilled",
+    });
+  });
+
   it("passes a node refusal on in a Flow that is not a Flow Tool's", async () => {
     const flowId = "6b119f7894cc15c697b9aa0c";
     const api = routedApi({
