@@ -1075,6 +1075,36 @@ describe("manage_agent_components", () => {
     });
   });
 
+  it("still returns a created Flow Tool when its Flow can't be read", async () => {
+    const api = routedApi({
+      [`POST ${V1}/v1/tools`]: () => ({
+        id: "tool-1",
+        referenceId: "tool-ref",
+        source: "toolFlow",
+        flowId: "flow-1",
+      }),
+      "GET /v2.0/flows/flow-1/chart": () => {
+        throw httpError(502);
+      },
+    });
+    const r: any = await handlers(api).handleToolCall(
+      "manage_agent_components",
+      {
+        operation: "create",
+        component: "tool",
+        projectId: ID.project,
+        config: {
+          source: "toolFlow",
+          name: "X",
+          description: "Y",
+          parameters: [],
+        },
+      },
+    );
+    expect(r).toMatchObject({ id: "tool-1", flowId: "flow-1" });
+    expect(r._hints.action).toContain('operation: "list", flowId: "flow-1"');
+  });
+
   it("adds a Flow Tool's flowId on get, paging the Flow list", async () => {
     const page = (n: number, from: number) =>
       Array.from({ length: n }, (_, i) => ({
