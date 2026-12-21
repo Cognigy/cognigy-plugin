@@ -583,6 +583,54 @@ describe("manage_agent", () => {
     expect(r.closingNodeId).toBe("final-1");
   });
 
+  it("sets the default answer on the platform's Tool Result when none is given", async () => {
+    const api = routedApi({
+      [`POST /v2.0/flows`]: (body) => ({
+        _id: "f1",
+        referenceId: "r1",
+        ...body,
+      }),
+      [`GET /v2.0/flows/f1/chart`]: () => ({
+        nodes: [
+          { _id: "start-1", type: "start" },
+          { _id: "final-1", type: "agentV2ResolveToolActionFinal" },
+        ],
+      }),
+      [`GET /v2.0/flows/f1/chart/nodes/final-1`]: () => ({ config: {} }),
+      [`PATCH /v2.0/flows/f1/chart/nodes/final-1`]: () => ({}),
+    });
+    await handlers(api).handleToolCall("manage_agent", {
+      operation: "create_flow",
+      projectId: ID.project,
+      flowType: "tool",
+      name: "Order lookup",
+    });
+    expect(api.patch.mock.calls[0][1]).toEqual({
+      config: { answer: "{{JSON.stringify(input.data.toolArgs)}}" },
+    });
+  });
+
+  it("sends the model to list the nodes when a session start Flow has no closing node", async () => {
+    const api = routedApi({
+      [`POST /v2.0/flows`]: (body) => ({
+        _id: "f1",
+        referenceId: "r1",
+        ...body,
+      }),
+      [`GET /v2.0/flows/f1/chart`]: () => ({
+        nodes: [{ _id: "start-1", type: "start" }],
+      }),
+    });
+    const r: any = await handlers(api).handleToolCall("manage_agent", {
+      operation: "create_flow",
+      projectId: ID.project,
+      flowType: "sessionStart",
+      name: "Consent",
+    });
+    expect(r._hints.action).toContain('operation: "list", flowId: "f1"');
+    expect(r._hints.action).not.toContain("undefined");
+  });
+
   it("says so when the environment has no session start Flows", async () => {
     const api = routedApi({
       [`POST /v2.0/flows`]: () => {
@@ -632,6 +680,133 @@ describe("manage_agent", () => {
     });
     expect(api.patch.mock.calls[0][1].hooks).toEqual({ preTurn, sessionStart });
     expect(r._hints.warning).toContain("did not stick");
+  });
+
+  it("keeps both warnings when a session start hook and S2S fields are dropped", async () => {
+    const api = routedApi({
+      [`GET ${V1}/v1/agents/${ID.agent}`]: () => agentRecord,
+      // An older service-agents keeps only preTurn; S2S is off.
+      [`PATCH ${V1}/v1/agents/${ID.agent}`]: (body: any) => ({
+        ...agentRecord,
+        hooks: { preTurn: body.hooks.preTurn },
+      }),
+    });
+    const h = handlers(api);
+    await h.handleToolCall("manage_snapshots", {
+      operation: "decline",
+      projectId: ID.project,
+    });
+    const r: any = await h.handleToolCall("manage_agent", {
+      operation: "update",
+      agentId: ID.agent,
+      projectId: ID.project,
+      realtimeVoice: "cedar",
+      hooks: {
+        sessionStart: [
+          { handler: { kind: "conversationFlow", flowReferenceId: "s1" } },
+        ],
+      },
+    });
+    expect(r._hints.warning).toContain("session start hook did not stick");
+    expect(r._hints.warning).toContain("realtimeVoice did not stick");
+  });
+
+  it("removes the session start hook alone, sending the stored pre-turn hook along", async () => {
+    const preTurn = [
+      { handler: { kind: "conversationFlow", flowReferenceId: "p1" } },
+    ];
+    const api = routedApi({
+      [`GET ${V1}/v1/agents/${ID.agent}`]: () => ({
+        ...agentRecord,
+        hooks: { preTurn },
+      }),
+      [`PATCH ${V1}/v1/agents/${ID.agent}`]: (body: any) => ({
+        ...agentRecord,
+        hooks: body.hooks,
+      }),
+    });
+    const h = handlers(api);
+    await h.handleToolCall("manage_snapshots", {
+      operation: "decline",
+      projectId: ID.project,
+    });
+    const r: any = await h.handleToolCall("manage_agent", {
+      operation: "update",
+      agentId: ID.agent,
+      projectId: ID.project,
+      hooks: { sessionStart: [] },
+    });
+    expect(api.patch.mock.calls[0][1].hooks).toEqual({
+      preTurn,
+      sessionStart: [],
+    });
+    expect(r._hints).toBeUndefined();
+  });
+
+  it("queues overlapping updates to one agent, so a session start update can't restore an old pre-turn hook", async () => {
+    const hook = (ref: string) => [
+      { handler: { kind: "conversationFlow", flowReferenceId: ref } },
+    ];
+    let stored: any = { ...agentRecord, hooks: { preTurn: hook("old") } };
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let gets = 0;
+    const api = routedApi({
+      // The first read answers with what was stored when it was asked.
+      [`GET ${V1}/v1/agents/${ID.agent}`]: async () => {
+        const snapshot = stored;
+        if (gets++ === 0) await held;
+        return snapshot;
+      },
+      // Current service-agents merges hooks per key.
+      [`PATCH ${V1}/v1/agents/${ID.agent}`]: (body: any) => {
+        stored = { ...stored, hooks: { ...stored.hooks, ...body.hooks } };
+        return stored;
+      },
+    });
+    const h = handlers(api);
+    await h.handleToolCall("manage_snapshots", {
+      operation: "decline",
+      projectId: ID.project,
+    });
+    const update = (hooks: any) =>
+      h.handleToolCall("manage_agent", {
+        operation: "update",
+        agentId: ID.agent,
+        projectId: ID.project,
+        hooks,
+      });
+    const first = update({ sessionStart: hook("s1") });
+    const second = update({ preTurn: hook("new") });
+    await new Promise((r) => setImmediate(r));
+    release();
+    await Promise.all([first, second]);
+    expect(stored.hooks).toEqual({
+      preTurn: hook("new"),
+      sessionStart: hook("s1"),
+    });
+  });
+
+  it("flags a session start hook that did not stick on create", async () => {
+    const api = routedApi({
+      "GET /v2.0/locales": () => ({ items: [{ referenceId: "loc-1" }] }),
+      // An older service-agents keeps only preTurn.
+      [`POST ${V1}/v1/agents`]: () => ({ ...agentRecord, hooks: null }),
+    });
+    const r: any = await handlers(api).handleToolCall("manage_agent", {
+      operation: "create",
+      projectId: ID.project,
+      name: "Bot",
+      largeLanguageModelReferenceId: LLM,
+      createEndpoint: false,
+      hooks: {
+        sessionStart: [
+          { handler: { kind: "conversationFlow", flowReferenceId: "s1" } },
+        ],
+      },
+    });
+    expect(r.agent.id).toBe(ID.agent);
+    expect(r._hints.warning).toContain("session start hook did not stick");
   });
 
   it("refuses an empty or misspelled hooks block, which an older service-agents reads as clear", async () => {

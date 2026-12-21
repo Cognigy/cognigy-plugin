@@ -3393,56 +3393,59 @@ export class ToolHandlers {
     const agentUrl = `${this.agentsV2BaseUrl}/v1/agents/${data.agentId}`;
     const params = { projectId: data.projectId };
 
-    if (data.operation === "update") {
-      const { operation: _op, agentId, projectId, ...patch } = data;
-      if (Object.keys(patch).length === 0) {
-        return withHints(
-          { error: "Nothing to update." },
-          { action: "Pass at least one setting to change." },
-        );
-      }
-      // service-agents stores a safety toggle left out of safetySettings as
-      // off, so lay the given toggles over the stored ones.
-      if (patch.guardrails?.safetySettings) {
-        const current: any = await this.apiClient.get(agentUrl, { params });
-        patch.guardrails = {
-          ...patch.guardrails,
-          safetySettings: {
-            ...current?.guardrails?.safetySettings,
-            ...patch.guardrails.safetySettings,
-          },
-        };
-      }
-      // An older service-agents replaces the whole hooks block and knows only
-      // preTurn, so a sessionStart-only block would clear the pre-turn hook.
-      if (patch.hooks?.sessionStart && !patch.hooks.preTurn) {
-        const current: any = await this.apiClient.get(agentUrl, { params });
-        patch.hooks = {
-          preTurn: current?.hooks?.preTurn ?? [],
-          ...patch.hooks,
-        };
-      }
-      const updated: any = await this.apiClient.patch(agentUrl, patch, {
-        params,
-      });
-      let result: any = {
-        updated: true,
-        agent: RESOURCE_FILTERS_GET.agent_v2(
-          updated?.id ? updated : { id: agentId, projectId },
-        ),
-      };
-      if (
-        patch.hooks?.sessionStart?.length &&
-        updated?.id &&
-        !updated.hooks?.sessionStart?.length
-      )
-        result = withHints(result, {
-          warning:
-            "The session start hook did not stick: this environment's AI Agents do not support it yet (Cognigy 2026.25 or later). The other settings were saved.",
-          action: "Tell the user.",
+    // Queued per agent: the safety toggles and the stored preTurn are read
+    // before the PATCH, so an update running in between would be undone.
+    if (data.operation === "update")
+      return this.forAgent(data.agentId, async () => {
+        const { operation: _op, agentId, projectId, ...patch } = data;
+        if (Object.keys(patch).length === 0) {
+          return withHints(
+            { error: "Nothing to update." },
+            { action: "Pass at least one setting to change." },
+          );
+        }
+        // service-agents stores a safety toggle left out of safetySettings as
+        // off, so lay the given toggles over the stored ones.
+        if (patch.guardrails?.safetySettings) {
+          const current: any = await this.apiClient.get(agentUrl, { params });
+          patch.guardrails = {
+            ...patch.guardrails,
+            safetySettings: {
+              ...current?.guardrails?.safetySettings,
+              ...patch.guardrails.safetySettings,
+            },
+          };
+        }
+        // An older service-agents replaces the whole hooks block and knows only
+        // preTurn, so a sessionStart-only block would clear the pre-turn hook.
+        if (patch.hooks?.sessionStart && !patch.hooks.preTurn) {
+          const current: any = await this.apiClient.get(agentUrl, { params });
+          patch.hooks = {
+            preTurn: current?.hooks?.preTurn ?? [],
+            ...patch.hooks,
+          };
+        }
+        const updated: any = await this.apiClient.patch(agentUrl, patch, {
+          params,
         });
-      return this.checkVoiceFieldsKept(result, patch, agentUrl, params);
-    }
+        let result: any = {
+          updated: true,
+          agent: RESOURCE_FILTERS_GET.agent_v2(
+            updated?.id ? updated : { id: agentId, projectId },
+          ),
+        };
+        if (
+          patch.hooks?.sessionStart?.length &&
+          updated?.id &&
+          !updated.hooks?.sessionStart?.length
+        )
+          result = withHints(result, {
+            warning:
+              "The session start hook did not stick: this environment's AI Agents do not support it yet (Cognigy 2026.25 or later). The other settings were saved.",
+            action: "Tell the user.",
+          });
+        return this.checkVoiceFieldsKept(result, patch, agentUrl, params);
+      });
 
     if (
       data.operation === "voice_prompt" ||
@@ -3595,10 +3598,11 @@ export class ToolHandlers {
   ): Promise<any> {
     const dropped = await this.voiceFieldsDropped(sent, agentUrl, params);
     if (!dropped.length) return result;
+    const earlier = result._hints?.warning;
     return withHints(
       { ...result, error: "s2s_not_enabled", dropped },
       {
-        warning: `${dropped.join(", ")} did not stick: speech-to-speech (S2S) is off for AI Agents here. The other settings were saved.`,
+        warning: `${earlier ? `${earlier} ` : ""}${dropped.join(", ")} did not stick: speech-to-speech (S2S) is off for AI Agents here. The other settings were saved.`,
         action: ToolHandlers.S2S_OFF_ACTION,
       },
     );
@@ -3758,6 +3762,9 @@ export class ToolHandlers {
         : `The project has no text LLM for it. Set one up (llm-providers skill), then bind it with manage_agent { operation: "update", agentId: "${agent.id}", projectId: "${projectId}", largeLanguageModelReferenceId } before talk_to_agent.`,
     };
     const warnings = [
+      fields.hooks?.sessionStart?.length && !agent.hooks?.sessionStart?.length
+        ? "The session start hook did not stick: this environment's AI Agents do not support it yet (Cognigy 2026.25 or later). The agent was created without it; tell the user."
+        : "",
       voiceDropped.length
         ? `Speech-to-speech (S2S) is off for AI Agents on this environment, so ${voiceDropped.join(", ")} did not stick; the agent was created without them. ${ToolHandlers.S2S_OFF_ACTION}`
         : "",
@@ -3867,7 +3874,10 @@ export class ToolHandlers {
       closingNodeId = node?._id ?? node?.id;
     }
     const ref = flow?.referenceId;
-    const logic = `Add the Flow's logic with manage_flow_nodes { operation: "create", flowId: "${flowId}", parentNodeId: "${startNodeId}", mode: "append" }, each next node appended to the one before, so ${label} (node ${closingNodeId}) stays last`;
+    const logic =
+      startNodeId && closingNodeId
+        ? `Add the Flow's logic with manage_flow_nodes { operation: "create", flowId: "${flowId}", parentNodeId: "${startNodeId}", mode: "append" }, each next node appended to the one before, so ${label} (node ${closingNodeId}) stays last`
+        : `Find its Start and ${label} nodes with manage_flow_nodes { operation: "list", flowId: "${flowId}" } and add the Flow's logic between them, so ${label} stays last`;
     const hook = (key: string) =>
       `Then set the hook: manage_agent { operation: "update", agentId, projectId: "${data.projectId}", hooks: { ${key}: [{ handler: { kind: "conversationFlow", flowReferenceId: "${ref}" } }] } }.`;
     const action = {
