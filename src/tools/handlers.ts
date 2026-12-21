@@ -3885,10 +3885,16 @@ export class ToolHandlers {
         // A Flow Tool names its Flow by referenceId; manage_flow_nodes needs the Flow's id.
         if (record?.source !== "toolFlow" || !record.flowReferenceId)
           return record;
+        // Best-effort: a key that reads tools may not list Flows.
         const flowId = await this.toolFlowId(
           data.projectId,
           record.flowReferenceId,
-        );
+        ).catch(() => null);
+        if (flowId === null)
+          return withHints(record, {
+            warning:
+              "Its Flow could not be looked up, so the result has no flowId. flowReferenceId names the Flow.",
+          });
         return flowId
           ? withHints(
               { ...record, flowId },
@@ -4009,8 +4015,9 @@ export class ToolHandlers {
               body.parameters,
             ).map((p) => ({ ...prior.get(p.key), ...p }));
           }
+          // Keep a valid name: the tool's Flow reads its arguments by it.
           if (current?.source === "toolFlow")
-            body.parameters = flowToolParameters(body.parameters);
+            body.parameters = flowToolParameters(body.parameters, true);
         }
         const updated: any = await this.apiClient.patch(
           `${base}/${data.componentId}`,
@@ -4307,12 +4314,6 @@ export class ToolHandlers {
     );
   }
 
-  /**
-   * Add or remove a skill/tool referenceId on an AI Agent. The list is read and
-   * written back whole, so changes to one agent run one after another; else two
-   * parallel attaches both succeed and only the last one is kept.
-   * ponytail: this queues calls within this server only, not edits made elsewhere.
-   */
   /** A Flow's Start node and its first node of closingType, by id. */
   private async flowStartAndClosing(
     flowId: string,
@@ -4340,6 +4341,12 @@ export class ToolHandlers {
     }
   }
 
+  /**
+   * Add or remove a skill/tool referenceId on an AI Agent. The list is read and
+   * written back whole, so changes to one agent run one after another; else two
+   * parallel attaches both succeed and only the last one is kept.
+   * ponytail: this queues calls within this server only, not edits made elsewhere.
+   */
   private attachComponent(
     data: { component: string; projectId: string },
     agentId: string,
@@ -10534,14 +10541,18 @@ function endpointProjectId(ep: any): string {
   return String(ep?.projectId ?? ep?.projectReference ?? ep?.project ?? "");
 }
 
-/** One manage_agent_components list item, without bodies like skill resources. */
 /**
  * A Flow Tool's parameters with name = key, as the Cognigy UI saves them: the
  * name is the property the LLM fills (service-agents' schema key, which models
- * refuse with a space in it) and the key under input.toolArgs.
+ * refuse with a space in it) and the key under input.toolArgs. keepValidNames
+ * leaves a name that already fits the schema key pattern alone.
  */
-function flowToolParameters(parameters: any[]): any[] {
-  return parameters.map((p) => (p?.key ? { ...p, name: p.key } : p));
+function flowToolParameters(parameters: any[], keepValidNames = false): any[] {
+  return parameters.map((p) =>
+    p?.key && !(keepValidNames && /^[a-zA-Z0-9_.-]{1,64}$/.test(p.name ?? ""))
+      ? { ...p, name: p.key }
+      : p,
+  );
 }
 
 /** What to do once a Flow Tool exists: build its Flow, then set what it returns. */
@@ -10555,6 +10566,7 @@ function flowToolBuildAction(
   return `Build the tool's logic now: manage_flow_nodes { operation: "create", flowId: "${flowId}", parentNodeId: "${startNodeId}", mode: "append" } for the first node, then each next node with parentNodeId set to the node before it, so Tool Result (${closingNodeId}) stays last. The tool's arguments are in input.toolArgs.<key>. Then set what the tool returns, the only thing the agent sees: manage_flow_nodes { operation: "update", flowId: "${flowId}", nodeId: "${closingNodeId}", config: { resultType: "json", resultJson: { "<field>": "{{context.<path>}}" } } } (or resultType "text" with resultText).`;
 }
 
+/** One manage_agent_components list item, without bodies like skill resources. */
 function summarizeComponent(component: string, r: any): any {
   const out: any = {
     id: r.id ?? r._id,

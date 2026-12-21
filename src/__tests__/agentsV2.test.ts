@@ -1004,6 +1004,31 @@ describe("manage_agent_components", () => {
     });
   });
 
+  it("still returns a Flow Tool on get when its Flow can't be looked up", async () => {
+    const api = routedApi({
+      [`GET ${V1}/v1/tools/tool-1`]: () => ({
+        id: "tool-1",
+        source: "toolFlow",
+        flowReferenceId: "ref-1",
+      }),
+      "GET /v2.0/flows": () => {
+        throw httpError(403, "Forbidden");
+      },
+    });
+    const r: any = await handlers(api).handleToolCall(
+      "manage_agent_components",
+      {
+        operation: "get",
+        component: "tool",
+        projectId: ID.project,
+        componentId: "tool-1",
+      },
+    );
+    expect(r).toMatchObject({ id: "tool-1", flowReferenceId: "ref-1" });
+    expect(r.flowId).toBeUndefined();
+    expect(r._hints.warning).toContain("no flowId");
+  });
+
   it("builds a new Flow Tool's Flow from the tool node set, without a backup hold", async () => {
     const flowId = "6b119f7894cc15c697b9aa0c";
     const api = routedApi({
@@ -1075,7 +1100,7 @@ describe("manage_agent_components", () => {
     });
   });
 
-  it("saves an updated Flow Tool's parameter names as their keys", async () => {
+  it("saves an updated Flow Tool's invalid parameter names as their keys", async () => {
     const api = routedApi({
       [`GET ${V1}/v1/tools/tool-1`]: () => ({
         id: "tool-1",
@@ -1105,10 +1130,13 @@ describe("manage_agent_components", () => {
             mode: "aiFilled",
             type: "string",
           },
+          // A valid name stays: the tool's Flow reads input.toolArgs.city.
+          { key: "cityKey", name: "city", mode: "aiFilled", type: "string" },
         ],
       },
     });
-    expect(api.patch.mock.calls[0][1].parameters[0].name).toBe("orderId");
+    const sent = api.patch.mock.calls[0][1].parameters;
+    expect(sent.map((p: any) => p.name)).toEqual(["orderId", "city"]);
   });
 
   it("saves the keys as names after a map-shaped Flow Tool parameter update", async () => {
@@ -1123,6 +1151,7 @@ describe("manage_agent_components", () => {
             mode: "aiFilled",
             type: "string",
           },
+          { key: "cityKey", name: "city", mode: "aiFilled", type: "string" },
         ],
       }),
       [`PATCH ${V1}/v1/tools/tool-1`]: (body: any) => ({
@@ -1151,6 +1180,7 @@ describe("manage_agent_components", () => {
       name: "orderId",
       mode: "aiFilled",
     });
+    expect(api.patch.mock.calls[0][1].parameters[1].name).toBe("city");
   });
 
   it("passes a node refusal on in a Flow that is not a Flow Tool's", async () => {
