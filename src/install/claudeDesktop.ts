@@ -2,9 +2,11 @@
  * Install the Cognigy MCP server into the standalone Claude Desktop app.
  *
  * Desktop launches MCP servers by command from claude_desktop_config.json. It
- * has no keychain and no `${user_config}` interpolation, so credentials are
- * stored literally in that file (a Desktop limitation) and the file is tightened
- * to 0600 after writing.
+ * has no keychain and no `${user_config}` interpolation, so the server's `env`
+ * is the only way to hand it credentials. The API key itself goes into the
+ * operating system's credential store (credentials.ts) and `env` carries a
+ * reference to it. Only where no store works, and the user agreed, is the key
+ * written into the file itself, which is tightened to 0600 either way.
  *
  * Rather than point the config at `npx` (which GUI apps' minimal PATH often
  * can't resolve) or at the versioned engine's dist/index.js (which would freeze
@@ -22,6 +24,17 @@ import {
 } from "fs";
 import { homedir } from "os";
 import { dirname, join } from "path";
+import {
+  API_KEY_REF_FIELD,
+  deleteStoredApiKey,
+  DESKTOP_ENTRY,
+  parseKeyRef,
+  reasonOf,
+  storeApiKey,
+  type MoveResult,
+  type SaveOptions,
+} from "../credentials.js";
+import { SECRET_STORE_LABELS } from "../secretStore.js";
 import type { UserConfigFile } from "../userConfigFile.js";
 import { runNpm } from "./npmRunner.js";
 import {
@@ -67,18 +80,25 @@ export function resolveDesktopConfigPath(
   return join(home, ".config", "claude-desktop", "claude_desktop_config.json");
 }
 
-/** Build the `mcpServers.cognigy` entry: absolute node + launcher + creds env. */
+/**
+ * Build the `mcpServers.cognigy` entry: absolute node + launcher + creds env.
+ * With `keyRef` the env carries that reference into the credential store; with
+ * none it carries the key itself.
+ */
 export function buildDesktopServerEntry(
   creds: UserConfigFile,
   nodePath: string = process.execPath,
   launcherPath: string = DESKTOP_LAUNCHER_FILE,
+  keyRef: string | null = null,
 ): DesktopServerEntry {
   return {
     command: nodePath,
     args: [launcherPath],
     env: {
       COGNIGY_API_BASE_URL: creds.COGNIGY_API_BASE_URL ?? "",
-      COGNIGY_API_KEY: creds.COGNIGY_API_KEY ?? "",
+      ...(keyRef
+        ? { [API_KEY_REF_FIELD]: keyRef }
+        : { COGNIGY_API_KEY: creds.COGNIGY_API_KEY ?? "" }),
     },
   };
 }
@@ -120,16 +140,21 @@ export interface DesktopInstallResult {
   backupPath?: string;
   launcherPath: string;
   enginePrefix: string;
+  /** Where the API key is now, for the installer's output. */
+  keyLocation: string;
 }
 
 /**
  * Full Desktop install: install the engine into the per-user prefix, write the
  * launcher, then merge the server entry into claude_desktop_config.json
- * (backing up any existing file first). Throws on a hard failure.
+ * (backing up any existing file first). Throws on a hard failure, and when
+ * the key can be saved neither in a credential store nor, without the user's
+ * consent, in the file.
  */
 export function installClaudeDesktop(
   creds: UserConfigFile,
   configPath: string = resolveDesktopConfigPath(),
+  save: SaveOptions = {},
 ): DesktopInstallResult {
   // 1. Install the engine into the per-user prefix (avoids global perms).
   mkdirSync(ENGINE_PREFIX, { recursive: true, mode: 0o700 });
@@ -153,7 +178,10 @@ export function installClaudeDesktop(
   // 2. Write the auto-updating launcher.
   const launcherPath = writeDesktopLauncher();
 
-  // 3. Merge the server entry into the Desktop config (backup existing first).
+  // 3. The key into the credential store. Null: no store, user agreed to a file.
+  const keyRef = storeApiKey(DESKTOP_ENTRY, creds.COGNIGY_API_KEY ?? "", save);
+
+  // 4. Merge the server entry into the Desktop config (backup existing first).
   const dir = dirname(configPath);
   mkdirSync(dir, { recursive: true });
   let backupPath: string | undefined;
@@ -167,13 +195,101 @@ export function installClaudeDesktop(
   }
   const merged = mergeDesktopConfig(
     existingText,
-    buildDesktopServerEntry(creds, process.execPath, launcherPath),
+    buildDesktopServerEntry(creds, process.execPath, launcherPath, keyRef),
   );
   writeFileSync(configPath, merged, { mode: 0o600 });
-  // Creds live in this file in plaintext — keep it owner-only.
+  // Owner-only either way: without a credential store the key is in here.
   chmodSync(configPath, 0o600);
 
-  return { configPath, backupPath, launcherPath, enginePrefix: ENGINE_PREFIX };
+  const parsedRef = keyRef ? parseKeyRef(keyRef) : null;
+  return {
+    configPath,
+    backupPath,
+    launcherPath,
+    enginePrefix: ENGINE_PREFIX,
+    keyLocation: parsedRef
+      ? `API key in the ${SECRET_STORE_LABELS[parsedRef.kind]}`
+      : `API key in ${configPath}, unencrypted`,
+  };
+}
+
+/** Our entry's env, when it still holds the key itself. */
+function readPlainDesktopKey(configPath: string): {
+  root: unknown;
+  env: Record<string, unknown>;
+  apiKey: string;
+} | null {
+  try {
+    const root = JSON.parse(readFileSync(configPath, "utf-8")) as {
+      mcpServers?: Record<string, { env?: Record<string, unknown> }>;
+    };
+    const env = root?.mcpServers?.[SERVER_KEY]?.env;
+    const apiKey = env?.COGNIGY_API_KEY;
+    if (!env || typeof apiKey !== "string" || !apiKey) return null;
+    return { root, env, apiKey };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether our entry in claude_desktop_config.json still holds the key itself. */
+export function desktopConfigHasPlainKey(
+  configPath: string = resolveDesktopConfigPath(),
+): boolean {
+  return readPlainDesktopKey(configPath) !== null;
+}
+
+/**
+ * Move an unencrypted key out of our entry in claude_desktop_config.json into
+ * the credential store, leaving a reference in its place. Returns null when
+ * the entry holds no such key. Everything else in the file is kept.
+ */
+export function moveDesktopConfigKey(
+  configPath: string = resolveDesktopConfigPath(),
+  options: Pick<SaveOptions, "store"> = {},
+): MoveResult | null {
+  const found = readPlainDesktopKey(configPath);
+  if (!found) return null;
+  const { root, env, apiKey } = found;
+  try {
+    const ref = storeApiKey(DESKTOP_ENTRY, apiKey, {
+      store: options.store,
+    }) as string;
+    delete env.COGNIGY_API_KEY;
+    env[API_KEY_REF_FIELD] = ref;
+    writeFileSync(configPath, `${JSON.stringify(root, null, 2)}\n`, {
+      mode: 0o600,
+    });
+    chmodSync(configPath, 0o600);
+    const kind = (
+      parseKeyRef(ref) as { kind: keyof typeof SECRET_STORE_LABELS }
+    ).kind;
+    return { file: configPath, moved: true, detail: SECRET_STORE_LABELS[kind] };
+  } catch (error) {
+    return { file: configPath, moved: false, detail: reasonOf(error) };
+  }
+}
+
+/**
+ * Bring the launcher's engine to the latest release now, not at the next
+ * client start. `cognigy-setup update` does this before it moves a key into
+ * the credential store: an engine from before the store existed cannot read
+ * the reference left behind. True when the install succeeded.
+ */
+export function refreshLauncherEngine(): boolean {
+  const res = runNpm(
+    [
+      "install",
+      `${PKG}@latest`,
+      "--prefix",
+      ENGINE_PREFIX,
+      "--no-fund",
+      "--no-audit",
+      "--loglevel=error",
+    ],
+    { timeout: 180_000 },
+  );
+  return res.status === 0 && !res.error;
 }
 
 /** Path to the engine package.json inside the per-user Desktop prefix. */
@@ -272,6 +388,7 @@ export function purgeUserHome(): boolean {
 export function uninstallClaudeDesktop(
   configPath: string = resolveDesktopConfigPath(),
   purgeEngine = false,
+  options: Pick<SaveOptions, "store"> = {},
 ): DesktopUninstallResult {
   let removedEntry = false;
   if (existsSync(configPath)) {
@@ -284,6 +401,8 @@ export function uninstallClaudeDesktop(
     }
     removedEntry = removed;
   }
+  // The connector's key has no other user: it leaves with the connector.
+  if (removedEntry) deleteStoredApiKey(DESKTOP_ENTRY, options.store);
 
   const removedEngine = purgeEngine ? purgeUserHome() : false;
 

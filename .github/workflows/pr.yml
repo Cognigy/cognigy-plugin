@@ -81,3 +81,41 @@ jobs:
           ${{ steps.prettier_files.outputs.files }}
           EOF
           npm run prettier:check -- "${files[@]}"
+
+  # The unit tests replace `security`, PowerShell and `secret-tool` with fakes.
+  # This runs the same store against the real thing on each operating system.
+  credential-store:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install a keyring (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsecret-tools gnome-keyring dbus-x11
+
+      - name: Test the real credential store
+        shell: bash
+        env:
+          COGNIGY_TEST_REAL_SECRET_STORE: "1"
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            # A session bus with an unlocked keyring, as a desktop login provides.
+            dbus-run-session -- bash -c \
+              'echo ci | gnome-keyring-daemon --daemonize --unlock --components=secrets >/dev/null && npm test -- secretStore'
+          else
+            npm test -- secretStore
+          fi

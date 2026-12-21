@@ -15,7 +15,8 @@
  * keychain and Codex has no `userConfig` equivalent (no `${...}` interpolation
  * anywhere in its manifest loader), so the plugin's server entry carries no
  * `env` and the engine reads ~/.cognigy-plugin/config.json instead
- * (src/config.ts).
+ * (src/config.ts). That file holds the URL and a reference to the API key,
+ * which is in the operating system's credential store (src/credentials.ts).
  *
  * Everything else is `codex plugin`, which is fully non-interactive:
  *   codex plugin marketplace add Cognigy/cognigy-plugin --ref main
@@ -42,8 +43,8 @@
 import { existsSync, readFileSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
+import { saveCredentials, type SaveOptions } from "../credentials.js";
 import type { UserConfigFile } from "../userConfigFile.js";
-import { writeUserConfigFile } from "../userConfigFile.js";
 import { detectOnPath, runCliTool } from "./cliRunner.js";
 
 const PLUGIN_NAME = "cognigy";
@@ -164,6 +165,8 @@ export interface CodexResult {
   method: CodexMethod;
   /** Always written — the plugin's server has no env, so this is its only source. */
   configFile: string;
+  /** Where the API key and URL are now, for the installer's output. */
+  credentials: string;
   /** CLI path: whether the plugin itself got installed. */
   installedPlugin?: boolean;
   /** Fallback path: the in-app steps to follow instead. */
@@ -173,15 +176,26 @@ export interface CodexResult {
 /**
  * Install into Codex: creds file first (it is the load-bearing part and must
  * exist before the server ever boots), then register the marketplace and
- * install the plugin. Never throws — if the CLI half fails the user can finish
- * in the app, and the printed steps say so.
+ * install the plugin. Throws only when the credentials cannot be saved (no
+ * credential store, and no consent to an unencrypted file) — if the CLI half
+ * fails the user can finish in the app, and the printed steps say so.
  */
-export function installCodex(creds: UserConfigFile): CodexResult {
-  const configFile = writeUserConfigFile(creds);
+export function installCodex(
+  creds: UserConfigFile,
+  save: SaveOptions = {},
+): CodexResult {
+  const saved = saveCredentials(creds, save);
+  const configFile = saved.file;
+  const credentials = saved.summary;
   const codexPath = detectCodexPath();
 
   if (!codexPath) {
-    return { method: "fallback", configFile, guiSteps: codexGuiSteps() };
+    return {
+      method: "fallback",
+      configFile,
+      credentials,
+      guiSteps: codexGuiSteps(),
+    };
   }
 
   // A marketplace already registered under this name from a *different* source
@@ -221,7 +235,7 @@ export function installCodex(creds: UserConfigFile): CodexResult {
     );
   }
 
-  return { method: "cli", configFile, installedPlugin };
+  return { method: "cli", configFile, credentials, installedPlugin };
 }
 
 export interface CodexUninstallResult {

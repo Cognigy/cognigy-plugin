@@ -2,12 +2,13 @@
  * Install the Cognigy plugin into Claude Code (terminal + desktop/GUI — one path
  * via the `claude` CLI). When `claude` is on PATH we drive the plugin CLI, which
  * routes the API key to the OS keychain via `--config`. When it isn't (some
- * IDE/desktop installs don't expose the CLI), we fall back to writing the
- * ~/.cognigy-plugin/config.json creds file and printing the `/plugin` commands
- * for the user to paste in-app.
+ * IDE/desktop installs don't expose the CLI), we fall back to saving the
+ * credentials ourselves (key into the credential store, URL and a reference
+ * into ~/.cognigy-plugin/config.json — src/credentials.ts) and printing the
+ * `/plugin` commands for the user to paste in-app.
  */
+import { reasonOf, saveCredentials, type SaveOptions } from "../credentials.js";
 import type { UserConfigFile } from "../userConfigFile.js";
-import { writeUserConfigFile } from "../userConfigFile.js";
 import { detectOnPath, runCliTool } from "./cliRunner.js";
 
 const MARKETPLACE = "Cognigy/cognigy-plugin";
@@ -62,8 +63,8 @@ export type ClaudeCodeMethod = "cli" | "fallback";
 
 export interface ClaudeCodeResult {
   method: ClaudeCodeMethod;
-  /** Fallback only: creds file written + commands to paste in-app. */
-  configFile?: string;
+  /** Fallback only: where the credentials went + commands to paste in-app. */
+  credentials?: string;
   commands?: string[];
 }
 
@@ -76,17 +77,25 @@ export function fallbackCommands(): string[] {
 }
 
 /**
- * Install into Claude Code. Uses the CLI when present; otherwise writes the
- * creds file and returns the manual commands. Throws only if the CLI is present
- * but the install step fails outright (after already writing the creds fallback
- * so the user isn't left with nothing).
+ * Install into Claude Code. Uses the CLI when present; otherwise saves the
+ * credentials and returns the manual commands. Throws if the CLI is present
+ * but the install step fails outright (after already saving the credentials
+ * so the user isn't left with nothing), and when the fallback cannot save
+ * them (no credential store, and no consent to an unencrypted file).
  */
-export function installClaudeCode(creds: UserConfigFile): ClaudeCodeResult {
+export function installClaudeCode(
+  creds: UserConfigFile,
+  save: SaveOptions = {},
+): ClaudeCodeResult {
   const claudePath = detectClaudePath();
 
   if (!claudePath) {
-    const configFile = writeUserConfigFile(creds);
-    return { method: "fallback", configFile, commands: fallbackCommands() };
+    const saved = saveCredentials(creds, save);
+    return {
+      method: "fallback",
+      credentials: saved.summary,
+      commands: fallbackCommands(),
+    };
   }
 
   // Idempotent — a pre-existing marketplace exits 0. Log-and-continue on error
@@ -101,12 +110,17 @@ export function installClaudeCode(creds: UserConfigFile): ClaudeCodeResult {
   const install = runClaude(claudePath, buildPluginInstallArgs(creds));
   if (install.status !== 0 || install.error) {
     // Leave the user a working fallback before surfacing the failure.
-    const configFile = writeUserConfigFile(creds);
+    let fallback: string;
+    try {
+      fallback = `Saved the credentials (${saveCredentials(creds, save).summary})`;
+    } catch (error) {
+      fallback = `The credentials were not saved either (${reasonOf(error)})`;
+    }
     const reason = install.error
       ? install.error.message
       : `exit ${install.status}`;
     throw new Error(
-      `'claude plugin install' failed (${reason}). Wrote creds to ${configFile}; ` +
+      `'claude plugin install' failed (${reason}). ${fallback}; ` +
         `paste these in Claude Code instead:\n  ${fallbackCommands().join("\n  ")}`,
     );
   }

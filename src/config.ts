@@ -4,8 +4,14 @@
 import { readFileSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
+import { API_KEY_REF_FIELD, resolveKeyRef } from "./credentials.js";
 import type { EnvironmentEntry } from "./environmentsFile.js";
-import { readUserConfigFile, USER_CONFIG_FILE } from "./userConfigFile.js";
+import { secretStoreFor } from "./secretStore.js";
+import {
+  readUserConfigFile,
+  USER_CONFIG_FILE,
+  type UserConfigFile,
+} from "./userConfigFile.js";
 
 export interface Config {
   apiBaseUrl: string;
@@ -194,6 +200,46 @@ function parseIntWithDefault(
   return parsed;
 }
 
+const SETUP_COMMAND = "npx -y -p @cognigy/plugin-engine@latest cognigy-setup";
+
+/** The key behind a reference, or an error that also says how to fix it. */
+function apiKeyFromStore(ref: string): string {
+  try {
+    return resolveKeyRef(ref);
+  } catch (error) {
+    const problem = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `${problem} Run "${SETUP_COMMAND}" to save the API key again, ` +
+        `or set COGNIGY_API_KEY in the environment.`,
+      { cause: error },
+    );
+  }
+}
+
+/**
+ * The key the setup file leads to: through its reference into the credential
+ * store, or, in a file written before the store existed (or with the user's
+ * consent where no store works), the key itself.
+ */
+function apiKeyFromFile(fileConfig: UserConfigFile): string | undefined {
+  const ref = fileConfig[API_KEY_REF_FIELD];
+  const plain = fileConfig.COGNIGY_API_KEY;
+  if (ref) {
+    try {
+      return apiKeyFromStore(ref);
+    } catch (error) {
+      if (!plain) throw error;
+    }
+  }
+  if (plain && secretStoreFor()) {
+    console.error(
+      `[config] The API key in ${USER_CONFIG_FILE} is not encrypted. ` +
+        `To move it to your operating system's credential store, run: ${SETUP_COMMAND} update`,
+    );
+  }
+  return plain;
+}
+
 /**
  * Load configuration from environment variables
  */
@@ -205,11 +251,16 @@ export function loadConfig(): Config {
   // take when their installer never prompted for credentials.
   const envApiBaseUrl = usableEnv(process.env.COGNIGY_API_BASE_URL);
   const envApiKey = usableEnv(process.env.COGNIGY_API_KEY);
+  // A reference in place of the key: Claude Desktop's connector carries one,
+  // so its key is in the credential store and not in the Desktop config.
+  const envApiKeyRef = envApiKey
+    ? undefined
+    : usableEnv(process.env[API_KEY_REF_FIELD]);
 
-  const fileConfig = envApiBaseUrl && envApiKey ? {} : readUserConfigFile();
+  const fileConfig =
+    envApiBaseUrl && (envApiKey || envApiKeyRef) ? {} : readUserConfigFile();
 
   const apiBaseUrl = envApiBaseUrl || fileConfig.COGNIGY_API_BASE_URL;
-  const apiKey = envApiKey || fileConfig.COGNIGY_API_KEY;
 
   if (!apiBaseUrl) {
     throw new Error(
@@ -219,6 +270,11 @@ export function loadConfig(): Config {
         `or run "npx -y -p @cognigy/plugin-engine cognigy-setup" to write ${USER_CONFIG_FILE}.`,
     );
   }
+
+  // After the URL check, so a half-configured host fails before any lookup.
+  const apiKey =
+    envApiKey ||
+    (envApiKeyRef ? apiKeyFromStore(envApiKeyRef) : apiKeyFromFile(fileConfig));
 
   if (!apiKey) {
     throw new Error(

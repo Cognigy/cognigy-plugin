@@ -7,6 +7,11 @@
  *
  * Keys mirror the environment variable names on purpose: the file is just a
  * persisted set of "env vars" the engine would otherwise receive.
+ *
+ * The file normally holds no API key: the key is in the operating system's
+ * credential store and the file has `COGNIGY_API_KEY_REF` in its place
+ * (credentials.ts). `COGNIGY_API_KEY` itself appears only in files written
+ * before that, or where no store works and the user agreed to it.
  */
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { homedir } from "os";
@@ -42,7 +47,9 @@ export function readUserConfigFile(
 
 /**
  * Write the fallback config file with owner-only permissions (dir 0700,
- * file 0600) so the API key is not world-readable. Returns the file path.
+ * file 0600; Windows ignores both). Returns the file path. Callers that hold
+ * an API key go through `saveCredentials` (credentials.ts), which keeps the
+ * key out of this file wherever a credential store works.
  */
 export function writeUserConfigFile(
   values: UserConfigFile,

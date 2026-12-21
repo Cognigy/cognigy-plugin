@@ -109,6 +109,21 @@ describe("buildDesktopServerEntry", () => {
   });
 });
 
+describe("buildDesktopServerEntry with a key reference", () => {
+  it("puts the reference in env in place of the key", () => {
+    const entry = buildDesktopServerEntry(
+      CREDS,
+      "/abs/node",
+      "/abs/launch.mjs",
+      "dpapi:claude-desktop",
+    );
+    expect(entry.env).toEqual({
+      COGNIGY_API_BASE_URL: "https://api-trial.cognigy.ai",
+      COGNIGY_API_KEY_REF: "dpapi:claude-desktop",
+    });
+  });
+});
+
 describe("mergeDesktopConfig", () => {
   const entry = buildDesktopServerEntry(CREDS, "/node", "/launch.mjs");
 
@@ -392,6 +407,13 @@ describe("parseFlags", () => {
       parseFlags(["--client", "codex", "--client=codex", "--client", "codex"])
         .clients,
     ).toEqual(["codex"]);
+  });
+
+  it("accepts an unencrypted file only when --allow-plaintext is given", () => {
+    expect(parseFlags(["--client", "codex"]).allowPlaintext).toBe(false);
+    expect(
+      parseFlags(["--client", "codex", "--allow-plaintext"]).allowPlaintext,
+    ).toBe(true);
   });
 
   it("records unknown --client values instead of silently dropping them", () => {
