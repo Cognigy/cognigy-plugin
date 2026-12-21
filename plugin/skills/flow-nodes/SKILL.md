@@ -7,7 +7,7 @@ description: "Use when adding, editing or debugging custom logic inside a Cognig
 
 > Flow nodes belong to legacy AI Agents and other flows. AI Agents built with `manage_agent` have no flow to edit; their custom logic goes into tools and skills (`manage_agent_components`).
 
-Use `manage_flow_nodes` to add logic nodes **inside tool branches only**. Nodes are helpers for tools — they must ALWAYS be created under a tool, never as standalone pre-agent nodes.
+Use `manage_flow_nodes` to add logic nodes **inside tool branches only**. Nodes are helpers for tools: they must ALWAYS be created under a tool, never as standalone pre-agent nodes. Exception: in a Flow without an AI Agent Job node (a classic Flow), `trackGoal` nodes go at the top level, where each goal step happens (see the [trackGoal section](#trackgoal---track-goal)).
 
 **CRITICAL: NEVER add nodes before the AI Agent Job node.** Pre-agent nodes cause conversation loops and break the agent's ability to orchestrate. ALL logic — including authentication, data collection, greetings, and conditional behavior — must be implemented as agent tools.
 
@@ -30,7 +30,7 @@ Use `manage_flow_nodes` to add logic nodes **inside tool branches only**. Nodes 
 
 ## Placement
 
-Nodes MUST be placed inside tool branches using `parentNodeId` and `mode`.
+Nodes MUST be placed inside tool branches using `parentNodeId` and `mode`, except `trackGoal` in a classic Flow (above).
 
 - **Inside a tool (primary use case)**: Set `parentNodeId` to the tool node ID (from `create_tool`) and `mode` to `appendChild`. The handler automatically places the node in the correct execution chain (before the Resolve Tool Action node). Both `appendChild` and `append` work correctly when targeting a tool node.
 - **After a sibling**: Set `parentNodeId` to an existing node within the branch and `mode` to `append` to place after it.

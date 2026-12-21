@@ -2715,7 +2715,7 @@ export const tools: ToolDefinition[] = [
   {
     name: "manage_goals",
     description:
-      "Manage a project's Goals and read their results. A goal is a business outcome with ordered steps (one start, one completion); Track Goal flow nodes record when a conversation reaches a step. Operations: list (names, optional name filter), get (with steps), create, update (steps replace the whole list), delete (a preflight until confirm is true; permanent); results reads an Insights goal report for a time range, optionally for one goal by name (PostgreSQL Insights only). Follow the goals skill.",
+      "Manage a project's Goals and read their results. Operations: list (names, optional name filter), get (with steps), create, update (steps replace the whole list), delete (a preflight until confirm is true; permanent); results reads an Insights goal report for a time range, optionally for one goal by name (PostgreSQL Insights only). Follow the goals skill.",
     annotations: {
       title: "Manage Goals",
       readOnlyHint: false,
@@ -2733,7 +2733,7 @@ export const tools: ToolDefinition[] = [
         projectId: { type: "string", description: "24-char hex project ID." },
         goalId: {
           type: "string",
-          description: "24-char hex goal id: get, update, delete.",
+          description: "24-char hex goal id: get, update, delete, results.",
         },
         name: {
           type: "string",
@@ -2744,7 +2744,7 @@ export const tools: ToolDefinition[] = [
         steps: {
           type: "array",
           description:
-            "create, update: every step, in order. Keep each existing step's id on update; a step left out is removed.",
+            "create, update: every step, in order; first is start, at least one completion. On update send each kept step as get returned it (id, description, metrics); left-out steps and fields are removed.",
           items: {
             type: "object",
             properties: {
@@ -2758,6 +2758,7 @@ export const tools: ToolDefinition[] = [
                 items: {
                   type: "object",
                   properties: {
+                    _id: { type: "string" },
                     name: { type: "string" },
                     description: { type: "string" },
                     type: {
@@ -2766,7 +2767,6 @@ export const tools: ToolDefinition[] = [
                     },
                     value: { type: "number" },
                   },
-                  required: ["name"],
                 },
               },
             },
@@ -2788,7 +2788,8 @@ export const tools: ToolDefinition[] = [
         },
         queryHash: {
           type: "string",
-          description: "results: load a report an earlier call left pending.",
+          description:
+            "results: load a report an earlier call left pending; alone.",
         },
       },
       required: ["operation", "projectId"],

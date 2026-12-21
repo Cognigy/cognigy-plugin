@@ -5,8 +5,8 @@ description: "Use when the user wants to work with Goals in a Cognigy project: l
 
 # Cognigy Goals
 
-A **goal** is a business outcome with ordered **steps**: one `start` step, any number of steps
-in between (no `type`), and one `completion` step. A step can carry **metrics** (`currency`,
+A **goal** is a business outcome with ordered **steps**: one `start` step first, then other
+steps, at least one of them a `completion` step (a goal can have several). A step can carry **metrics** (`currency`,
 `duration`, `revenue`) that the reports add up as money saved, time saved and revenue earned.
 A `duration` value is in milliseconds: convert what the user says (5 minutes = 300000), and show
 durations, including time saved in reports, in minutes or hours as the Goals page does.
@@ -17,18 +17,21 @@ Everything goes through `manage_goals { operation, projectId, ... }`.
 1. `list { name: <what the user said> }`. It returns ids and names only. A goal named exactly that
    comes back alone: use it and don't mention goals with longer names such as "<name> (2)".
 2. No match: say there is no goal by that name. Don't pick a similar one.
-3. Several partial matches and no exact one: show them and ask which one.
+3. Partial matches only (the result has `exactMatch: false`), even a single one: show them and
+   ask which one. Never act on a partial match without the user's answer.
 4. `get { goalId }` for its steps and their ids.
 
 ## Create and edit
 
 - Before `create`, `list` with the name: goal names are unique in a project.
-- `create { name, description?, steps? }`. Write the steps in order and set `type: "start"` on
-  the first and `type: "completion"` on the last, with no `type` on the steps in between. Other
-  step lists are refused.
-- `update` replaces the whole step list when `steps` is passed. `get` first, send every step
-  you keep with its `id`, add new steps without one. Ids that are not this goal's steps are
-  refused (`goal_step_unknown`). A step left out is removed: say so before you remove one.
+- `create { name, description?, steps? }`. Write the steps in order: `type: "start"` on the
+  first, `type: "completion"` on at least one later step, no `type` on the others. Other step
+  lists are refused.
+- `update` replaces the whole step list when `steps` is passed. `get` first, then send every
+  step you keep back in full, as `get` returned it: its `id`, description and metrics (with
+  their `_id`). A field you leave out is cleared. Add new steps without an `id`. Ids that are
+  not this goal's steps are refused (`goal_step_unknown`). A step left out is removed: say so
+  before you remove one.
 - To rename or change the description only, pass just that field.
 - If `update` fails, tell the user the error. Never delete and recreate the goal instead: that
   gives it and its steps new ids, so its Track Goal nodes stop counting and its results start
@@ -61,7 +64,7 @@ A Track Goal node records that a conversation reached one or more steps of a goa
 
 ## Results
 
-`results { report, from, to, name? }` reads a report from Insights:
+`results { report, from, to, name? or goalId? }` reads a report from Insights:
 
 | User asks for | `report` |
 | --- | --- |

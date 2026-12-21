@@ -138,7 +138,7 @@ describe("manage_goals", () => {
     goalReportPolling.sleep = async () => undefined;
   });
 
-  it("lists goals filtered by name, without internal fields", async () => {
+  it("flags goals that only contain the name, without internal fields", async () => {
     const api = routedApi({
       "GET /v2.0/goals": () => ({
         items: [GOAL, { ...GOAL, _id: "c".repeat(24), name: "Book a table" }],
@@ -158,7 +158,8 @@ describe("manage_goals", () => {
         description: "Refunds",
       },
     ]);
-    expect(res._hints).toBeUndefined();
+    expect(res.exactMatch).toBe(false);
+    expect(res._hints.action).toMatch(/Ask the user which one they mean/);
   });
 
   it("lists only the goal with exactly that name when there is one", async () => {
@@ -175,6 +176,8 @@ describe("manage_goals", () => {
     expect(res.goals.map((g: { name: string }) => g.name)).toEqual([
       "Order refund",
     ]);
+    expect(res.exactMatch).toBeUndefined();
+    expect(res._hints).toBeUndefined();
   });
 
   it("warns when the project has more goals than one page", async () => {
@@ -277,6 +280,45 @@ describe("manage_goals", () => {
       { name: "Order refund", description: "New" },
       { params: { projectId: P }, noRetry: true },
     );
+  });
+
+  it("round-trips a goal made in the Goals editor, keeping nameless metrics", async () => {
+    const DONE_ID = "60d5ec49f1a2c8b1a4e0f003";
+    const METRIC = {
+      _id: "60d5ec49f1a2c8b1a4e0f004",
+      type: "duration",
+      value: 300000,
+    };
+    const uiGoal = {
+      ...GOAL,
+      steps: [
+        { _id: STEP_ID, name: "Started", type: "start" },
+        { _id: DONE_ID, name: "Paid", type: "completion", metrics: [METRIC] },
+        {
+          _id: "60d5ec49f1a2c8b1a4e0f005",
+          name: "Refunded",
+          type: "completion",
+        },
+      ],
+    };
+    const api = routedApi({
+      [`PATCH /v2.0/goals/${GOAL_ID}`]: () => ({}),
+      [`GET /v2.0/goals/${GOAL_ID}`]: () => uiGoal,
+    });
+    const h = await declined(api);
+    const read = await run(api, { operation: "get", goalId: GOAL_ID }, h);
+    const steps = read.steps.map(({ _id, ...step }: any) => ({
+      id: _id,
+      ...step,
+    }));
+
+    await run(
+      api,
+      { operation: "update", goalId: GOAL_ID, description: "New", steps },
+      h,
+    );
+
+    expect(api.patch.mock.calls[0][1].steps).toEqual(uiGoal.steps);
   });
 
   it("runs parallel updates of one goal one after the other", async () => {
@@ -405,6 +447,30 @@ describe("manage_goals results", () => {
       operation: "results",
       report: "goalsPerformanceTotal",
       name: "order refund",
+      ...RANGE,
+    });
+
+    expect(api.post.mock.calls[0][1].filters.at(-1)).toEqual({
+      field: "goalV2Id",
+      operator: "equals",
+      values: ["g1"],
+    });
+    expect(res.goal).toBe("Order refund");
+  });
+
+  it("limits the report to one goal given by goalId", async () => {
+    const api = routedApi({
+      [`GET /v2.0/goals/${GOAL_ID}`]: () => GOAL,
+      [`GET ${INSIGHTS}/v1.0/insights/goals-v2`]: () => ({
+        items: [{ _id: "g1", label: "Order refund" }],
+      }),
+      [GENERATE]: () => ({ queryHash: "h3" }),
+      [report("h3")]: () => ({ status: "done", data: { total: 3 } }),
+    });
+    const res = await run(api, {
+      operation: "results",
+      report: "goalsPerformanceTotal",
+      goalId: GOAL_ID,
       ...RANGE,
     });
 
@@ -571,7 +637,11 @@ describe("manage_goals input and backend checks", () => {
       [START, { name: "Middle" }],
       [START, START, DONE],
       [DONE, START],
-      [START, { name: "Middle", type: "completion" }, DONE],
+      [START, { name: "Middle", type: "start" }, DONE],
+      [
+        { ...START, id: STEP_ID },
+        { ...DONE, id: STEP_ID },
+      ],
     ]) {
       expect(parse({ operation: "create", name: "x", steps }).success).toBe(
         false,
@@ -587,6 +657,36 @@ describe("manage_goals input and backend checks", () => {
         steps: [START, { name: "Middle" }, DONE],
       }).success,
     ).toBe(true);
+    for (const steps of [
+      [START, DONE, { name: "Refunded", type: "completion" }],
+      [START, DONE, { name: "Follow-up" }],
+    ]) {
+      expect(parse({ operation: "create", name: "x", steps }).success).toBe(
+        true,
+      );
+    }
+  });
+
+  it("refuses a queryHash together with a new report, range or goal", () => {
+    for (const extra of [
+      { report: "goalsCompletionOverview", ...RANGE },
+      { name: "Order refund" },
+      { goalId: GOAL_ID },
+    ]) {
+      expect(
+        parse({ operation: "results", queryHash: "abcdef12", ...extra })
+          .success,
+      ).toBe(false);
+    }
+    expect(
+      parse({
+        operation: "results",
+        report: "goalsCompletionOverview",
+        ...RANGE,
+        name: "Order refund",
+        goalId: GOAL_ID,
+      }).success,
+    ).toBe(false);
   });
 
   it("refuses an update with nothing to change, without spending the backup offer", async () => {

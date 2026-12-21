@@ -1560,7 +1560,8 @@ const goalStepSchema = z.object({
   metrics: z
     .array(
       z.object({
-        name: z.string().min(1),
+        _id: idSchema.optional(),
+        name: z.string().optional(),
         description: z.string().optional(),
         type: z.enum(["currency", "duration", "revenue"]).optional(),
         value: z.number().optional(),
@@ -1570,14 +1571,21 @@ const goalStepSchema = z.object({
 });
 
 /**
- * A goal's step list as the Goals page builds it: the start step first, the
- * completion step last, any steps in between without a type. service-api
- * accepts other lists, but such a goal can never be completed.
+ * A goal's step list as the Goals page allows it: the start step first and at
+ * least one completion step after it. service-api accepts other lists, but
+ * such a goal can never be completed.
  */
 const goalStepsSchema = z
   .array(goalStepSchema)
   .min(1, "steps needs at least a start step and a completion step.")
   .superRefine((steps, ctx) => {
+    const ids = steps.map((s) => s.id).filter((id) => id !== undefined);
+    if (new Set(ids).size !== ids.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Each step id may appear only once in steps.",
+      });
+    }
     const problem = goalStepsProblem(steps.map((s) => s.type));
     if (problem)
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
@@ -1590,11 +1598,11 @@ function goalStepsProblem(
     return "steps needs at least a start step and a completion step.";
   }
   if (types[0] !== "start") return 'The first step must have type "start".';
-  if (types[types.length - 1] !== "completion") {
-    return 'The last step must have type "completion".';
+  if (types.slice(1).includes("start")) {
+    return 'Only the first step has type "start".';
   }
-  if (types.slice(1, -1).some((t) => t !== undefined)) {
-    return "Only the first step is the start step and only the last the completion step: leave out type on the steps in between.";
+  if (!types.includes("completion")) {
+    return 'At least one step after the start step must have type "completion".';
   }
   return undefined;
 }
@@ -1649,6 +1657,7 @@ export const manageGoalsSchema = z.discriminatedUnion("operation", [
       from: isoDateTime.optional(),
       to: isoDateTime.optional(),
       name: z.string().trim().min(1).optional(),
+      goalId: idSchema.optional(),
       queryHash: z
         .string()
         .regex(
@@ -1661,6 +1670,24 @@ export const manageGoalsSchema = z.discriminatedUnion("operation", [
       message:
         "results needs report, from and to, or the queryHash of a pending report.",
       path: ["report"],
+    })
+    .refine(
+      (d) =>
+        !d.queryHash ||
+        (d.report === undefined &&
+          d.from === undefined &&
+          d.to === undefined &&
+          d.name === undefined &&
+          d.goalId === undefined),
+      {
+        message:
+          "Pass either queryHash, to load a pending report, or report, from and to, to start a new one. Not both.",
+        path: ["queryHash"],
+      },
+    )
+    .refine((d) => !(d.name && d.goalId), {
+      message: "Pass name or goalId, not both.",
+      path: ["goalId"],
     })
     .refine((d) => !d.from || !d.to || Date.parse(d.from) < Date.parse(d.to), {
       message: "from must be before to.",

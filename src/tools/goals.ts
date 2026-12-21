@@ -222,12 +222,22 @@ async function results(
       { field: "timestamp", operator: "lte", values: [data.to!] },
     ];
   let goal: TrackedGoal | undefined;
-  if (data.name) {
+  let name = data.name;
+  if (data.goalId) {
+    const stored = await api.get(`/v2.0/goals/${data.goalId}`, {
+      params: { projectId },
+    });
+    if (!isRecord(stored) || typeof stored.name !== "string") {
+      return unexpectedResponse("results");
+    }
+    name = stored.name;
+  }
+  if (name) {
     const lookup = await resolveTrackedGoal(
       api,
       insightsBaseUrl,
       projectId,
-      data.name,
+      name,
     );
     if (lookup.result) return lookup.result;
     goal = lookup.goal;
@@ -292,12 +302,22 @@ async function runOperation(
           ? items.filter((g) => String(g?.name).toLowerCase().includes(wanted))
           : items,
       );
-      const listed = { operation: "list", goals, count: goals.length };
-      return page?.nextCursor
-        ? withHints(listed, {
-            warning: `Only the first ${GOAL_PAGE_SIZE} goals${wanted ? " matching this name" : " of this project"} were read.`,
-          })
-        : listed;
+      const partial = Boolean(wanted && !exact.length && goals.length);
+      const listed = {
+        operation: "list",
+        goals,
+        count: goals.length,
+        ...(partial && { exactMatch: false }),
+      };
+      const hints = compact({
+        action: partial
+          ? `No goal is named "${data.name?.trim()}"; these only contain it. Ask the user which one they mean before changing or deleting anything.`
+          : undefined,
+        warning: page?.nextCursor
+          ? `Only the first ${GOAL_PAGE_SIZE} goals${wanted ? " matching this name" : " of this project"} were read.`
+          : undefined,
+      });
+      return Object.keys(hints).length ? withHints(listed, hints) : listed;
     }
     case "get":
       return goalResponse(

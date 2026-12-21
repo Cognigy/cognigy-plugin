@@ -186,15 +186,16 @@ If your network requires a proxy, set it in the MCP server `env` block (or expor
 
 ### Self-hosted and local clusters
 
-The engine talks to four Cognigy hosts: the API for everything, the endpoint host for `talk_to_agent`, and the webchat and static-files hosts for embed snippets. It derives the other three from `COGNIGY_API_BASE_URL` by swapping its `api` segment:
+The engine talks to five Cognigy hosts: the API for everything, the endpoint host for `talk_to_agent`, the webchat and static-files hosts for embed snippets, and the Insights host for goal results. It derives the other four from `COGNIGY_API_BASE_URL` by swapping its `api` segment:
 
 - `api-dev.cognigy.ai` → `endpoint-dev.cognigy.ai`
 - `cognigy-api-na1.nicecxone.com` → `cognigy-endpoint-na1.nicecxone.com`
 - a local cluster's `api.test` → `endpoint.test`
+- `api-dev.cognigy.ai` → `insights-api-dev.cognigy.ai` for the Insights host
 
 When that doesn't fit your setup:
 
-- **Hostnames without that pattern:** set `COGNIGY_ENDPOINT_BASE_URL`, `COGNIGY_WEBCHAT_BASE_URL` and `COGNIGY_STATIC_FILES_BASE_URL` explicitly. The engine warns at startup (`Could not derive the endpoint host`) when it had to fall back to the API host.
+- **Hostnames without that pattern:** set `COGNIGY_ENDPOINT_BASE_URL`, `COGNIGY_WEBCHAT_BASE_URL`, `COGNIGY_STATIC_FILES_BASE_URL` and `COGNIGY_INSIGHTS_BASE_URL` explicitly. The engine warns at startup (`Could not derive the endpoint host`) when it had to fall back to the API host.
 - **Self-signed certificates** are rejected with `DEPTH_ZERO_SELF_SIGNED_CERT`, because Node doesn't use the operating system's trust store. Point `NODE_EXTRA_CA_CERTS` at the certificate (or the local CA that issued it), as for a TLS-inspecting proxy above.
 
 ### Several Cognigy environments

@@ -292,7 +292,8 @@ function buildConfig(
   hostOverrides: HostOverrides,
   /** The last sentence of the "could not derive" warning: how to fix it. */
   overrideAdvice = "Set COGNIGY_ENDPOINT_BASE_URL (and COGNIGY_WEBCHAT_BASE_URL, " +
-    "COGNIGY_STATIC_FILES_BASE_URL) if your deployment uses other hosts.",
+    "COGNIGY_STATIC_FILES_BASE_URL, COGNIGY_INSIGHTS_BASE_URL) if your " +
+    "deployment uses other hosts.",
 ): Config {
   const normalizedApiBaseUrl = normalizeApiBaseUrl(apiBaseUrl);
 
