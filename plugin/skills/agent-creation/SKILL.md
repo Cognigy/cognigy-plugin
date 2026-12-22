@@ -64,7 +64,7 @@ Cognigy has two kinds of agent. With the user, call both "AI Agents"; say "legac
 | llmConfig                        | `{ temperature, maxOutputTokens, reasoningEffort }`. On update the whole block is replaced                                         |
 | knowledge                        | Knowledge search — see "Knowledge" below                                                                                            |
 | guardrails                       | `safetySettings` switches (all on by default) and `dataPrivacy.contactProfilesOption` (none, completeProfile, profileMemoriesOnly, selectedProfileFields) |
-| hooks                            | `{ preTurn: [{ handler: { kind: "conversationFlow", flowReferenceId } }] }` — a pre-turn Flow that runs before every answer (see "Pre-turn hook"). `null` removes it |
+| hooks                            | `{ preTurn: [{ handler: { kind: "conversationFlow", flowReferenceId } }], sessionStart: [same shape] }` — Flows that run before every answer or once per session (see "Pre-turn and session start hooks"). On update a key replaces only that hook, `[]` removes it, `null` removes both |
 | personaReferenceId               | A brand persona shared by several agents. The UI requires one: create picks the project's first, or makes the default "NiCE" |
 | image                            | Avatar URL or base64 data URI                                                                                                       |
 | skillReferenceIds / toolReferenceIds | create only; later use attach/detach                                                                                            |
@@ -106,13 +106,18 @@ Create and fill a store first (knowledge-setup skill), then:
 `manage_agent { operation: "update", agentId, projectId, knowledge: { ragType: "cognigy", ragMode: "agent", onSearchFailure: "answerAnyway", cognigyParameters: { stores: ["<store referenceId>"], topK: 5 } } }`.
 `ragMode` "agent" lets the LLM decide when to search, "always" searches on every turn, "never" switches it off.
 
-### Pre-turn hook
+### Pre-turn and session start hooks
 
-A pre-turn Flow runs before every answer and can rewrite the message or add context for that one turn.
+A **pre-turn** Flow runs before every answer and can rewrite the message or add context for that one turn. A **session start** Flow runs once, before the agent answers the first message of a session: it can ask the user questions (consent, an identity check) or load data, then hands over to the agent. An agent has at most one of each; with both, the session start Flow runs first. Hooks are Experimental in Cognigy.
 
-1. `manage_agent { operation: "create_flow", projectId, flowType: "preTurn", name }` makes the Flow with its closing **Continue to AI Agent** node. Without that node the agent gives no answer.
-2. Add the Flow's logic with manage_flow_nodes (flow-nodes skill): `mode: "append"` on the Start node (`startNodeId`) or on the node before, so Continue stays last. Set Continue's `turnContext` (label → value pairs the agent sees with the message) or `text` with manage_flow_nodes `update` on `closingNodeId`.
-3. Set the hook: `manage_agent { operation: "update", agentId, projectId, hooks: { preTurn: [{ handler: { kind: "conversationFlow", flowReferenceId } }] } }`.
+1. `manage_agent { operation: "create_flow", projectId, flowType: "preTurn" | "sessionStart", name }` makes the Flow with its closing **Continue to AI Agent** node. Without that node the agent gives no answer.
+2. Add the Flow's logic with manage_flow_nodes (flow-nodes skill): `mode: "append"` on the Start node (`startNodeId`), then on the node before, so Continue stays last. Set Continue's `text` (and for pre-turn its `turnContext`, label → value pairs the agent sees with the message) with manage_flow_nodes `update` on `closingNodeId`. A session start Flow reads the first message at `input.aiAgentV2.entry.startText`; a Question node in it waits for the user's answer, and Stop and Return ends the message without reaching the agent.
+3. Set the hook: `manage_agent { operation: "update", agentId, projectId, hooks: { preTurn: [{ handler: { kind: "conversationFlow", flowReferenceId } }] } }`, or `hooks: { sessionStart: [...] }`. A key you leave out keeps its hook.
+
+- **Voice:** on a call a session start Flow runs without the caller: it can load data, but a Question node can't collect an answer (ask for consent in the agent's greeting instead). A session start entry may carry `voice: { start: "beforeGreeting" | "whileGreeting", timeoutMs: 1000–30000, delivery: "background" | "instruction" | "spoken" }`. `beforeGreeting` (default) greets once the Flow is done; `whileGreeting` greets at once and `delivery` says how the Flow's result reaches the call.
+- **Where they run:** chat endpoints run both. Bandwidth, Twilio, Avaya, Alexa, the CXone webhook and the A2A and MCP servers skip both, and which Cognigy Voice calls run them depends on the release: check the docs (docs-lookup skill) when the user's channel is voice.
+- **Switched off:** a hook runs only where the organization has the feature on. The platform saves the hook either way, so after setting one test it with `talk_to_agent` in a new session (no `sessionId`), then read the project logs (`list_resources { resourceType: "log", projectId }`) for "session start Flow started" or "pre-Turn Flow started". When neither appears, tell the user to ask Cognigy support to turn hooks on.
+- **Not available** (`session_start_unavailable`, or a warning that the hook did not stick): the environment is older than Cognigy 2026.25. Tell the user.
 
 ### A Flow as a tool (Flow Tool)
 

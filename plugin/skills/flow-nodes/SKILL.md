@@ -5,7 +5,7 @@ description: "Use when adding, editing or debugging custom logic inside a Cognig
 
 # Flow Node Reference
 
-> Flow nodes belong to legacy AI Agents and other flows. AI Agents built with `manage_agent` have no flow to edit; their custom logic goes into tools and skills (`manage_agent_components`). The exceptions are the Flows such an agent runs: a Flow Tool's Flow and a pre-turn hook Flow (see "Flows an AI Agent runs" below). The tool-branch rules that follow do not apply to them.
+> Flow nodes belong to legacy AI Agents and other flows. AI Agents built with `manage_agent` have no flow to edit; their custom logic goes into tools and skills (`manage_agent_components`). The exceptions are the Flows such an agent runs: a Flow Tool's Flow and a hook Flow (see "Flows an AI Agent runs" below). The tool-branch rules that follow do not apply to them.
 
 Use `manage_flow_nodes` to add logic nodes **inside tool branches only**. Nodes are helpers for tools: they must ALWAYS be created under a tool, never as standalone pre-agent nodes. Exception: in a Flow without an AI Agent Job node (a classic Flow), `trackGoal` nodes go at the top level, where each goal step happens (see the [trackGoal section](#trackgoal---track-goal)).
 
@@ -37,7 +37,7 @@ Nodes MUST be placed inside tool branches using `parentNodeId` and `mode`, excep
 
 ## Flows an AI Agent runs
 
-A Flow Tool's Flow (agent-creation skill, "A Flow as a tool") and a pre-turn hook Flow have no AI Agent node and no tool branches. They start with Start and end with their closing node (Tool Result, or Continue to AI Agent), which the platform or `create_flow` already put in place.
+A Flow Tool's Flow (agent-creation skill, "A Flow as a tool") and a pre-turn or session start hook Flow have no AI Agent node and no tool branches. They start with Start and end with their closing node (Tool Result, or Continue to AI Agent), which the platform or `create_flow` already put in place.
 
 - **Placement:** the first node `mode: "append"` on the Start node, each next one `mode: "append"` on the node before it, so the closing node stays last. Branches go inside `ifThenElse` / `lookup` children as usual.
 - **Flow Tool:** the arguments are in `input.toolArgs.<key>`. The plugin picks the Flow Tool's node set on its own. Logic, `code`, `httpRequest`, `setSessionContext`, `say`, `initAppSession`, `getXAppSessionPin`, `showXAppHtml` and `showXAppAdaptiveCard` work there, and `goTo` only jumps within the same Flow; `question`, `wait` and the AI Agent nodes are refused with "Node type '…' is not available in a Flow of kind 'tool'". Set what the tool returns on its **Tool Result** node (type `resolveToolResultFinal`) with `update`: `config: { resultType: "json", resultJson: { "<field>": "{{context.<path>}}" } }` or `{ resultType: "text", resultText }`. Only that result reaches the agent.
@@ -100,7 +100,7 @@ Send a text message to the user. Supports rich output types.
 
 Category: service
 
-The last node of an AI Agent's pre-turn hook Flow (agent-creation skill, "Pre-turn hook"). It hands the message back to the agent; without it the agent gives no answer. Only allowed in a Flow of kind `preTurnFlow`. `manage_agent { operation: "create_flow", flowType: "preTurn" }` places it already; add the nodes that prepare the turn before it (`mode: "append"` on Start or the previous node).
+The last node of an AI Agent's pre-turn hook Flow (agent-creation skill, "Pre-turn and session start hooks"). It hands the message back to the agent; without it the agent gives no answer. Only allowed in a Flow of kind `preTurnFlow`. `manage_agent { operation: "create_flow", flowType: "preTurn" }` places it already; add the nodes that prepare the turn before it (`mode: "append"` on Start or the previous node). A session start Flow ends in its own Continue to AI Agent node, which `create_flow { flowType: "sessionStart" }` places: same `text` (default `{{input.aiAgentV2.entry.startText}}`), `dataMode` and `customData`, no `turnContext`; change it with `update` on `closingNodeId`.
 
 **Config (all optional):**
 - `text` — the message the agent gets (default `{{input.text}}`)
