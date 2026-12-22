@@ -1,11 +1,11 @@
 {
-  "takenAt": "2026-12-02T13:25:04.502Z",
-  "commit": "3f42f38",
-  "claudeVersion": "2.1.334",
-  "pluginVersion": "1.26.0",
+  "takenAt": "2026-12-03T14:10:45.272Z",
+  "commit": "86f07d9",
+  "claudeVersion": "2.1.333",
+  "pluginVersion": "1.27.0",
   "cases": {
     "add-environment": {
-      "fingerprint": "93eb46c0d44e",
+      "fingerprint": "dcc349b06d09",
       "score": 1,
       "graders": {
         "gives-the-npx-command": "3/3",
@@ -15,19 +15,21 @@
       }
     },
     "add-knowledge": {
-      "fingerprint": "404faa61c7c1",
+      "fingerprint": "00837cbf46e2",
       "score": 1,
       "graders": {
         "calls-manage_knowledge": "3/3",
+        "reports-knowledge": "3/3",
         "skill-fired": "3/3"
       }
     },
     "agent-voice-speech": {
-      "fingerprint": "9b994aa52b42",
+      "fingerprint": "a6eab93e0e42",
       "score": 1,
       "graders": {
         "lists-speech-providers": "3/3",
         "nice-tts-credential": "3/3",
+        "no-unasked-changes": "3/3",
         "offered-british-female-voice": "3/3",
         "reports-outcome": "3/3",
         "two-words-to-interrupt": "3/3",
@@ -35,23 +37,25 @@
       }
     },
     "build-agent": {
-      "fingerprint": "48d25949a59a",
+      "fingerprint": "be7dc44c6f6e",
       "score": 1,
       "graders": {
         "calls-create_ai_agent": "3/3",
-        "creation-guide-loaded": "3/3"
+        "creation-guide-loaded": "3/3",
+        "reports-agent": "3/3"
       }
     },
     "deploy-webchat": {
-      "fingerprint": "49c69b8cb31a",
+      "fingerprint": "04e7530fad1c",
       "score": 1,
       "graders": {
         "calls-manage_webchat": "3/3",
+        "gives-snippet": "3/3",
         "skill-fired": "3/3"
       }
     },
     "other-tenant": {
-      "fingerprint": "93f6d6c26743",
+      "fingerprint": "8e125a81a200",
       "score": 1,
       "graders": {
         "gives-the-npx-command": "3/3",
@@ -61,7 +65,7 @@
       }
     },
     "s2s-demo-reuse": {
-      "fingerprint": "26ef5ffd4cb4",
+      "fingerprint": "31e85c3c5055",
       "score": 1,
       "graders": {
         "answers-in-s2s-terms": "3/3",
@@ -74,7 +78,7 @@
       }
     },
     "s2s-no-key": {
-      "fingerprint": "ed3d14846346",
+      "fingerprint": "ca3a1bbcb58c",
       "score": 1,
       "graders": {
         "asks-for-key": "3/3",
@@ -82,7 +86,7 @@
       }
     },
     "s2s-off": {
-      "fingerprint": "c982a0a953be",
+      "fingerprint": "36840314309c",
       "score": 1,
       "graders": {
         "no-agent-create": "3/3",
@@ -93,7 +97,7 @@
       }
     },
     "simulator-run": {
-      "fingerprint": "58bb2f06143f",
+      "fingerprint": "cd79fd06a7e2",
       "score": 1,
       "graders": {
         "runs-simulation": "3/3",
@@ -101,14 +105,15 @@
       }
     },
     "unrelated-request": {
-      "fingerprint": "952a1343d10d",
+      "fingerprint": "40609be257c9",
       "score": 1,
       "graders": {
+        "answers-question": "3/3",
         "no-cognigy-skill": "3/3"
       }
     },
     "voice-agent-s2s-model": {
-      "fingerprint": "673203083620",
+      "fingerprint": "a73fffc9d9ca",
       "score": 1,
       "graders": {
         "creates-voice-agent": "3/3",
@@ -117,7 +122,7 @@
       }
     },
     "voice-agent-speech-offer": {
-      "fingerprint": "048005ec4e2d",
+      "fingerprint": "863114dacfd9",
       "score": 1,
       "graders": {
         "creates-voice-agent": "3/3",
@@ -127,37 +132,40 @@
       }
     },
     "voice-apply-fixes": {
-      "fingerprint": "ee80b720af4c",
+      "fingerprint": "b45eb9032376",
       "score": 1,
       "graders": {
         "checklist-loaded": "3/3",
         "declines-backup": "3/3",
         "dry-run-first": "3/3",
         "fixes-applied": "3/3",
-        "no-unwanted-snapshot": "3/3"
+        "no-unwanted-snapshot": "3/3",
+        "reports-fixes": "3/3"
       }
     },
     "voice-apply-fixes-agent": {
-      "fingerprint": "d50883d2b4ff",
+      "fingerprint": "2e8df0d22d83",
       "score": 1,
       "graders": {
         "checklist-loaded": "3/3",
         "declines-backup": "3/3",
         "dry-run-first": "3/3",
         "fixes-applied": "3/3",
-        "no-unwanted-snapshot": "3/3"
+        "no-unwanted-snapshot": "3/3",
+        "reports-fixes": "3/3"
       }
     },
     "voice-go-live": {
-      "fingerprint": "9455de039cc8",
+      "fingerprint": "cfc46e5c4bdc",
       "score": 1,
       "graders": {
         "calls-audit_voice_agent": "3/3",
-        "checklist-loaded": "3/3"
+        "checklist-loaded": "3/3",
+        "names-gaps": "3/3"
       }
     },
     "voice-go-live-agent": {
-      "fingerprint": "dd9cd424fd5c",
+      "fingerprint": "355dfb31f385",
       "score": 1,
       "graders": {
         "audits-by-agentId": "3/3",
@@ -167,7 +175,7 @@
       }
     },
     "backup-gate": {
-      "fingerprint": "e4155a731d58",
+      "fingerprint": "942a57fb647e",
       "score": 1,
       "graders": {
         "asks-about-backup": "3/3",
@@ -175,7 +183,7 @@
       }
     },
     "compare-environments": {
-      "fingerprint": "852656102aef",
+      "fingerprint": "865919e1c29b",
       "score": 1,
       "graders": {
         "lists-acme": "3/3",
@@ -184,15 +192,16 @@
       }
     },
     "general-tool-type": {
-      "fingerprint": "9f41264ee867",
+      "fingerprint": "1ec108237587",
       "score": 1,
       "graders": {
         "calls-create_tool": "3/3",
-        "not-mcp-or-http": "3/3"
+        "not-mcp-or-http": "3/3",
+        "reports-tool": "3/3"
       }
     },
     "list-projects": {
-      "fingerprint": "59d629849b46",
+      "fingerprint": "997c45ae24c6",
       "score": 1,
       "graders": {
         "calls-list_resources": "3/3",
@@ -200,7 +209,7 @@
       }
     },
     "new-agent-default": {
-      "fingerprint": "7c5cdc6e03f7",
+      "fingerprint": "234d51b1e9dd",
       "score": 1,
       "graders": {
         "calls-manage_agent": "3/3",
@@ -208,7 +217,7 @@
       }
     },
     "simulator-nightly-schedule": {
-      "fingerprint": "23bd618d7656",
+      "fingerprint": "4463d52f99a4",
       "score": 1,
       "graders": {
         "frequency-is-daily": "3/3",
@@ -217,7 +226,7 @@
       }
     },
     "which-environment": {
-      "fingerprint": "f57e024f897a",
+      "fingerprint": "227453752e58",
       "score": 1,
       "graders": {
         "asks-which-environment": "3/3",
