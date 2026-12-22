@@ -7,18 +7,36 @@
  * to shell history), asks which client(s) to set up, and performs the full
  * install + credential wiring for each:
  *   - Claude Code (terminal + desktop/GUI): via the `claude` plugin CLI when
- *     present (key → keychain), else a creds-file fallback + printed commands.
+ *     present (key → keychain), else saved credentials + printed commands.
  *   - Claude Desktop (standalone app): merges an auto-updating MCP server entry
  *     into claude_desktop_config.json.
  *   - ChatGPT + Codex (CLI + IDE): `codex plugin add` (the plugin's own server)
- *     + plugin marketplace for skills; creds-file only.
+ *     + plugin marketplace for skills; saved credentials only.
  *   - Antigravity (IDE + `agy` CLI): stages a plugin and registers it, writing
  *     MCP servers, skills and agents into the shared ~/.gemini/config tree.
  *
- * Non-interactive (scripting/CI): pass --client, --api-base-url, --api-key.
+ * "Saved credentials" means: the API key in the operating system's credential
+ * store, the URL and a reference to the key in ~/.cognigy-plugin/config.json
+ * (src/credentials.ts). The key is written to a file unencrypted only where no
+ * store works and the user agreed (--allow-plaintext in scripts).
+ *
+ * Non-interactive (scripting/CI): pass --client and --api-base-url, and the
+ * key in the COGNIGY_API_KEY environment variable (--api-key also works, but
+ * shows the key in the shell history and the process list).
  */
-import type { UserConfigFile } from "./userConfigFile.js";
-import { writeUserConfigFile } from "./userConfigFile.js";
+import { USER_CONFIG_FILE, type UserConfigFile } from "./userConfigFile.js";
+import {
+  configFileHasPlainKey,
+  deleteStoredApiKey,
+  describeSharedCredentials,
+  DESKTOP_ENTRY,
+  moveConfigFileKey,
+  saveCredentials,
+  SHARED_ENTRY,
+  type MoveResult,
+  type SaveOptions,
+} from "./credentials.js";
+import { probeSecretStore } from "./secretStore.js";
 import {
   autoUpdateHint,
   detectClaudePath,
@@ -27,10 +45,13 @@ import {
   updateClaudeCode,
 } from "./install/claudeCode.js";
 import {
+  desktopConfigHasPlainKey,
   desktopHasCognigyEntry,
   installClaudeDesktop,
   installedDesktopEngineVersion,
+  moveDesktopConfigKey,
   purgeUserHome,
+  refreshLauncherEngine,
   resolveDesktopConfigPath,
   uninstallClaudeDesktop,
 } from "./install/claudeDesktop.js";
@@ -102,7 +123,7 @@ const CLIENT_LABELS: Record<Client, string> = {
   // The IDE, the `agy` CLI and the SDK all read ~/.gemini/config, so one install
   // serves every Antigravity surface.
   antigravity: "Antigravity (IDE + agy CLI)",
-  "other-hosts": "Other hosts (VS Code, Kiro, …) — writes a local creds file",
+  "other-hosts": "Other hosts (VS Code, Kiro, …) — saves credentials only",
 };
 
 interface Flags {
@@ -112,6 +133,9 @@ interface Flags {
   invalidClients: string[];
   apiBaseUrl?: string;
   apiKey?: string;
+  /** --allow-plaintext: where no credential store works, save the key in a
+   * file unencrypted without asking. */
+  allowPlaintext: boolean;
 }
 
 function isClient(v: string): v is Client {
@@ -119,7 +143,11 @@ function isClient(v: string): v is Client {
 }
 
 export function parseFlags(argv: string[]): Flags {
-  const flags: Flags = { clients: [], invalidClients: [] };
+  const flags: Flags = {
+    clients: [],
+    invalidClients: [],
+    allowPlaintext: false,
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const take = () => argv[++i];
@@ -140,6 +168,7 @@ export function parseFlags(argv: string[]): Flags {
     else if (arg === "--api-key") flags.apiKey = take();
     else if (arg.startsWith("--api-key="))
       flags.apiKey = arg.slice("--api-key=".length);
+    else if (arg === "--allow-plaintext") flags.allowPlaintext = true;
     else if (arg === "--client") addClient(take());
     else if (arg.startsWith("--client="))
       addClient(arg.slice("--client=".length));
@@ -176,9 +205,9 @@ export function detectClients(): Record<Client, boolean> {
     codex:
       detectOnPath("codex") !== null || existsSync(join(homedir(), ".codex")),
     antigravity: detectAntigravity(),
-    // Never auto-detected, so it is never pre-checked: writing a plaintext key
-    // to disk must stay an explicit choice. Claude-only users keep the keychain
-    // path with nothing on disk.
+    // Never auto-detected, so it is never pre-checked: it wires no client, it
+    // only saves credentials, and that must stay an explicit choice.
+    // Claude-only users keep the Claude Code path with nothing of ours on disk.
     "other-hosts": false,
   };
 }
@@ -320,18 +349,22 @@ async function chooseClients(): Promise<Client[] | "environments"> {
   return picked ? picked.map((i) => menu[i]) : "environments";
 }
 
-function runInstall(client: Client, creds: UserConfigFile): void {
+function runInstall(
+  client: Client,
+  creds: UserConfigFile,
+  save: SaveOptions,
+): void {
   if (client === "other-hosts") {
     // Nothing to wire: these hosts either install the plugin themselves (VS
     // Code reads our Claude-format manifest) or take a hand-written MCP entry.
     // What they cannot do is supply credentials — `userConfig` is Claude-only,
     // so they pass "${user_config.*}" through untouched. The engine treats such
-    // placeholders as unset and falls back to this file.
-    const configFile = writeUserConfigFile(creds);
+    // placeholders as unset and falls back to the saved credentials.
+    const saved = saveCredentials(creds, save);
     process.stdout.write(
       green("\n✓ Other hosts") +
-        `: wrote credentials to ${configFile} ` +
-        dim("(dir 0700, file 0600)") +
+        `: credentials saved ` +
+        dim(`(${saved.summary})`) +
         ".\n" +
         "  Any host that starts the engine now picks these up automatically.\n\n" +
         `  ${bold("VS Code / Copilot")} — install the plugin, then restart:\n` +
@@ -359,7 +392,7 @@ function runInstall(client: Client, creds: UserConfigFile): void {
     return;
   }
   if (client === "claude-code") {
-    const res = installClaudeCode(creds);
+    const res = installClaudeCode(creds, save);
     if (res.method === "cli") {
       process.stdout.write(
         green(bold("\n✅ Claude Code — all set.")) +
@@ -379,7 +412,7 @@ function runInstall(client: Client, creds: UserConfigFile): void {
       // Desktop "Code" tab — there, plugins install via the GUI plugin browser.
       process.stdout.write(
         green("\n✓ Claude Code") +
-          `: 'claude' CLI not found — wrote creds to ${res.configFile}.\n` +
+          `: 'claude' CLI not found — credentials saved ${dim(`(${res.credentials})`)}.\n` +
           "  Finish in whichever Claude Code you use:\n\n" +
           `  ${bold("• Terminal Claude Code")} — paste these in a session:\n` +
           (res.commands ?? []).map((c) => cyan(`      ${c}`)).join("\n") +
@@ -403,11 +436,11 @@ function runInstall(client: Client, creds: UserConfigFile): void {
     return;
   }
   if (client === "codex") {
-    const res = installCodex(creds);
+    const res = installCodex(creds, save);
     if (res.method === "cli" && res.installedPlugin) {
       process.stdout.write(
         green(bold("\n✅ ChatGPT + Codex — all set.")) +
-          ` Plugin installed; credentials in ${res.configFile}.\n` +
+          ` Plugin installed; credentials saved ${dim(`(${res.credentials})`)}.\n` +
           dim(
             "  (one install serves the ChatGPT desktop app, the Codex CLI, and the IDE extension)\n",
           ) +
@@ -421,7 +454,7 @@ function runInstall(client: Client, creds: UserConfigFile): void {
       // written either way, so the remaining work is entirely in-app.
       process.stdout.write(
         green("\n✓ ChatGPT + Codex") +
-          `: wrote credentials to ${res.configFile}.\n` +
+          `: credentials saved ${dim(`(${res.credentials})`)}.\n` +
           "  Finish in the ChatGPT app:\n\n" +
           (res.guiSteps ?? codexGuiSteps())
             .map((step, i) => `    ${cyan(`${i + 1}.`)} ${step}\n`)
@@ -443,16 +476,14 @@ function runInstall(client: Client, creds: UserConfigFile): void {
     return;
   }
   if (client === "antigravity") {
-    const res = installAntigravity(creds);
+    const res = installAntigravity(creds, save);
     process.stdout.write(
       green(bold("\n✅ Antigravity — all set.")) +
         ` Plugin installed to ${res.pluginDir}\n` +
         `  ${green(String(res.skills.length))} skills · ${green(String(res.agents.length))} agents · ` +
         green("2") +
         " MCP servers\n" +
-        dim(
-          `  API key stored in ${res.credsFile}, not in any mcp_config.json.\n`,
-        ) +
+        dim(`  ${res.credentials}; nothing in any mcp_config.json.\n`) +
         "  Restart Antigravity — the IDE and the " +
         bold("agy") +
         " CLI share this config, so you get " +
@@ -480,10 +511,11 @@ function runInstall(client: Client, creds: UserConfigFile): void {
     return;
   }
   // claude-desktop
-  const res = installClaudeDesktop(creds);
+  const res = installClaudeDesktop(creds, resolveDesktopConfigPath(), save);
   process.stdout.write(
     green("\n✓ Claude Desktop") +
       `: 'Cognigy' connector added to ${res.configPath}\n` +
+      dim(`  (${res.keyLocation})\n`) +
       (res.backupPath
         ? dim(`  (backed up existing config to ${res.backupPath})\n`)
         : "") +
@@ -695,7 +727,71 @@ function runStatus(): void {
   process.stdout.write(
     `  ChatGPT + Codex:      ${codexHasCognigyPlugin() ? green("plugin installed") : dim("not installed")}\n`,
   );
+  const credentials = describeSharedCredentials();
+  process.stdout.write(
+    `  Saved credentials:    ${
+      credentials
+        ? credentials.includes("unencrypted")
+          ? yellow(credentials)
+          : green(credentials)
+        : dim("none")
+    }\n`,
+  );
   process.stdout.write("\n");
+}
+
+/**
+ * `update` also moves a key that an earlier version wrote unencrypted (into
+ * ~/.cognigy-plugin/config.json, or into Claude Desktop's config) to the
+ * credential store. Here and not at engine start: the files are shared with
+ * engines pinned to older versions, which cannot follow the reference left
+ * behind, and `update` is where the user brings those clients forward.
+ */
+function moveUnencryptedKeys(): void {
+  const desktopConfig = resolveDesktopConfigPath();
+  if (!configFileHasPlainKey() && !desktopConfigHasPlainKey(desktopConfig)) {
+    return;
+  }
+  const probe = probeSecretStore();
+  if (!probe.ok) {
+    process.stdout.write(
+      yellow("• API key") +
+        `: stays unencrypted on disk — no credential store is available (${probe.reason}).\n`,
+    );
+    return;
+  }
+  // Desktop and Antigravity run the engine the launcher keeps under
+  // ~/.cognigy-plugin. Bring it forward first, or its next offline start would
+  // meet a reference it does not understand.
+  if (installedDesktopEngineVersion() && !refreshLauncherEngine()) {
+    process.stdout.write(
+      yellow("• API key") +
+        ": not moved to the credential store — the engine could not be updated first (offline?).\n" +
+        dim("  Run the update again when you are online.\n"),
+    );
+    return;
+  }
+  const results = [
+    moveConfigFileKey({ store: probe.store }),
+    moveDesktopConfigKey(desktopConfig, { store: probe.store }),
+  ].filter((r): r is MoveResult => r !== null);
+  for (const result of results) {
+    process.stdout.write(
+      result.moved
+        ? green("✓ API key") +
+            `: moved out of ${result.file} into the ${result.detail}.\n`
+        : yellow("• API key") +
+            `: stays unencrypted in ${result.file} (${result.detail}).\n`,
+    );
+  }
+  if (results.some((r) => r.moved)) {
+    process.stdout.write(
+      dim(
+        "  Restart your AI clients. A plugin engine from before this change, or a fork\n" +
+          "  of the plugin, cannot read the key there: update the plugin in that client.\n",
+      ),
+    );
+  }
 }
 
 /** `update` — pull the latest plugin (Claude Code); Desktop auto-updates. */
@@ -791,6 +887,8 @@ function runUpdate(): void {
       dim("• Antigravity: plugin not installed — nothing to update.\n"),
     );
   }
+  // Last: every client above is on the current engine by now.
+  moveUnencryptedKeys();
   process.stdout.write("\n");
 }
 
@@ -845,11 +943,21 @@ async function runUninstall(argv: string[]): Promise<void> {
   if (wants("other-hosts")) runUninstallOtherHosts(purge);
 
   if (purge) {
+    // The API keys are not in that directory (except on Windows, where the
+    // encrypted file is): remove them from the credential store as well.
+    const removedKeys = [SHARED_ENTRY, DESKTOP_ENTRY].filter((entry) =>
+      deleteStoredApiKey(entry),
+    ).length;
     process.stdout.write(
       purgeUserHome()
         ? green("✓ Removed ~/.cognigy-plugin") + " (credentials + engine).\n"
         : dim("• ~/.cognigy-plugin") + ": nothing to remove.\n",
     );
+    if (removedKeys > 0) {
+      process.stdout.write(
+        green("✓ Removed the API key") + " from the credential store.\n",
+      );
+    }
   }
 
   process.stdout.write(
@@ -962,6 +1070,52 @@ export function parseSubcommand(raw: string[]): {
   return { sub: "install", rest: raw };
 }
 
+/**
+ * Whether this run saves credentials itself. Claude Code with its CLI does
+ * not: the key goes to Claude Code, which keeps it.
+ */
+function needsSavedCredentials(clients: Client[]): boolean {
+  return (
+    clients.some((client) => client !== "claude-code") ||
+    detectClaudePath() === null
+  );
+}
+
+/**
+ * No credential store works here: the key can only go into a file,
+ * unencrypted. That needs a yes. A script gives it with --allow-plaintext, so
+ * without the flag a non-interactive run stops. False means "do not install".
+ */
+async function confirmPlaintext(
+  reason: string,
+  clients: Client[],
+  interactive: boolean,
+): Promise<boolean> {
+  const files = [
+    clients.some((c) => c !== "claude-desktop") ? USER_CONFIG_FILE : null,
+    clients.includes("claude-desktop") ? resolveDesktopConfigPath() : null,
+  ].filter(Boolean);
+  const warning =
+    `\n! No credential store is available: ${reason}.\n` +
+    `  Without one the API key can only be saved unencrypted, in ${files.join(" and ")}.\n`;
+  const alternative =
+    "  To keep the key off the disk, set COGNIGY_API_BASE_URL and COGNIGY_API_KEY\n" +
+    "  in your AI client's environment instead.\n";
+  if (!interactive) {
+    process.stderr.write(
+      yellow(warning) +
+        "  Nothing was installed. Add --allow-plaintext to accept an unencrypted file.\n" +
+        alternative,
+    );
+    process.exit(1);
+  }
+  process.stdout.write(yellow(warning));
+  const answer = await ask("Save the API key unencrypted? [y/N]: ");
+  if (/^y(es)?$/i.test(answer.trim())) return true;
+  process.stdout.write("Nothing was installed.\n" + dim(alternative));
+  return false;
+}
+
 async function main(): Promise<void> {
   const raw = process.argv.slice(2).filter((a) => a !== "setup");
   const { sub, rest } = parseSubcommand(raw);
@@ -984,11 +1138,30 @@ async function main(): Promise<void> {
   const argv = rest;
   const flags = parseFlags(argv);
   rejectInvalidClients(flags.invalidClients);
-  const interactive = process.stdin.isTTY && flags.apiKey === undefined;
+  // A script hands the key over in the environment: unlike --api-key, that
+  // keeps it out of the shell history and the process list.
+  const envApiKey = process.env.COGNIGY_API_KEY?.trim() || undefined;
+  const scripted =
+    flags.apiKey !== undefined ||
+    (flags.clients.length > 0 && envApiKey !== undefined);
+  const interactive = process.stdin.isTTY && !scripted;
 
   let apiBaseUrl = flags.apiBaseUrl;
-  let apiKey = flags.apiKey;
+  let apiKey = flags.apiKey ?? (interactive ? undefined : envApiKey);
   let clients = flags.clients;
+
+  if (flags.apiKey !== undefined) {
+    process.stderr.write(
+      yellow(
+        "! --api-key shows the key in your shell history and in the process list.\n" +
+          "  Pass it in the COGNIGY_API_KEY environment variable instead.\n",
+      ),
+    );
+  } else if (!interactive && apiKey) {
+    process.stdout.write(
+      dim("Using the API key from the COGNIGY_API_KEY environment variable.\n"),
+    );
+  }
 
   if (interactive) {
     process.stdout.write(bold(cyan("\n🚀 NiCE Cognigy Plugin Setup\n\n")));
@@ -1017,7 +1190,7 @@ async function main(): Promise<void> {
 
   if (!apiKey) {
     process.stderr.write(
-      "No API key provided. Pass --api-key <key> or run interactively.\n",
+      "No API key provided. Set the COGNIGY_API_KEY environment variable or run interactively.\n",
     );
     process.exit(1);
   }
@@ -1027,13 +1200,24 @@ async function main(): Promise<void> {
     COGNIGY_API_KEY: apiKey,
   };
 
+  // Find out now whether the key can go into a credential store, so the one
+  // question about an unencrypted file is asked before anything is installed.
+  const save: SaveOptions = { allowPlaintext: flags.allowPlaintext };
+  if (!save.allowPlaintext && needsSavedCredentials(clients)) {
+    const probe = probeSecretStore();
+    if (!probe.ok) {
+      if (!(await confirmPlaintext(probe.reason, clients, interactive))) return;
+      save.allowPlaintext = true;
+    }
+  }
+
   // Isolate per-client failures: one client's install blowing up must not skip
   // the clients queued behind it (they are independent installs, and the user
   // asked for all of them). Failures are collected and reported at the end.
   const failed: { client: Client; message: string }[] = [];
   for (const client of clients) {
     try {
-      runInstall(client, creds);
+      runInstall(client, creds, save);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       failed.push({ client, message });

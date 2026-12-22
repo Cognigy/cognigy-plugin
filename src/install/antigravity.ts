@@ -28,8 +28,10 @@
  *
  * Credentials are NOT written into any mcp_config.json. That file is shared,
  * hand-edited and routinely pasted into bug reports, so the API key goes to
- * ~/.cognigy-plugin/config.json (0600), which `loadConfig()` already reads
- * whenever the environment variables are absent.
+ * the operating system's credential store and ~/.cognigy-plugin/config.json
+ * (0600) holds the URL and a reference to it (src/credentials.ts).
+ * `loadConfig()` already reads that file whenever the environment variables
+ * are absent.
  */
 import {
   copyFileSync,
@@ -45,8 +47,8 @@ import { spawnSync } from "child_process";
 import { homedir } from "os";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
+import { saveCredentials, type SaveOptions } from "../credentials.js";
 import type { UserConfigFile } from "../userConfigFile.js";
-import { writeUserConfigFile } from "../userConfigFile.js";
 import { runNpm } from "./npmRunner.js";
 // The launcher is shared with Claude Desktop — it is a generic "auto-update the
 // engine, then hand off" shim, not a Desktop-specific one. Antigravity needs the
@@ -481,6 +483,8 @@ export interface AntigravityInstallResult {
   pluginDir: string;
   launcherPath: string;
   credsFile: string;
+  /** Where the API key and URL are now, for the installer's output. */
+  credentials: string;
   skills: string[];
   agents: string[];
   removedLegacyServer: boolean;
@@ -490,10 +494,12 @@ export interface AntigravityInstallResult {
  * Full Antigravity install: engine into the per-user prefix, the auto-updating
  * launcher, credentials into ~/.cognigy-plugin/config.json, then the staged
  * plugin registered via `agy` (or copied into place when `agy` is absent).
- * Throws only when the engine install fails outright.
+ * Throws when the engine install fails outright, and when the credentials
+ * cannot be saved (no credential store, and no consent to an unencrypted file).
  */
 export function installAntigravity(
   creds: UserConfigFile,
+  save: SaveOptions = {},
 ): AntigravityInstallResult {
   // 1. Engine into the per-user prefix (avoids global install perms).
   mkdirSync(ENGINE_PREFIX, { recursive: true, mode: 0o700 });
@@ -517,7 +523,8 @@ export function installAntigravity(
   // 2. Launcher + credentials. Antigravity has no credential prompt of its own,
   //    and we keep the key out of any shared config (see module docs).
   const launcherPath = writeDesktopLauncher();
-  const credsFile = writeUserConfigFile(creds);
+  const saved = saveCredentials(creds, save);
+  const credsFile = saved.file;
 
   // 3. Build the plugin, then register it (throws before touching anything if
   //    this engine build carries no assets).
@@ -531,6 +538,7 @@ export function installAntigravity(
     pluginDir: registered.pluginDir,
     launcherPath,
     credsFile,
+    credentials: saved.summary,
     skills: staged.skills,
     agents: staged.agents,
     removedLegacyServer,

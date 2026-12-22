@@ -17,8 +17,22 @@ jest.unstable_mockModule("../userConfigFile.js", () => ({
   USER_CONFIG_DIR: "/fake/.cognigy-plugin",
 }));
 
+// And the credential store, so no test asks the machine's real keychain.
+// Default: this machine has none.
+const secretStoreFor = jest.fn<() => unknown>(() => null);
+jest.unstable_mockModule("../secretStore.js", () => ({
+  secretStoreFor,
+  storeTimedOut: () => false,
+  SECRET_STORE_LABELS: {
+    keychain: "macOS Keychain",
+    dpapi: "Windows Data Protection (DPAPI)",
+    "secret-service": "Secret Service keyring",
+  },
+}));
+
 const { loadConfig, loadConfigForEnvironment, normalizeApiBaseUrl } =
   await import("../config.js");
+const { memorySecretStore } = await import("./fixtures/memorySecretStore.js");
 
 describe("loadConfig", () => {
   let savedEnv: NodeJS.ProcessEnv;
@@ -27,6 +41,9 @@ describe("loadConfig", () => {
     savedEnv = { ...process.env };
     readUserConfigFile.mockReset();
     readUserConfigFile.mockReturnValue({});
+    secretStoreFor.mockReset();
+    secretStoreFor.mockReturnValue(null);
+    delete process.env.COGNIGY_API_KEY_REF;
   });
 
   afterEach(() => {
@@ -340,6 +357,117 @@ describe("loadConfig", () => {
       delete process.env.COGNIGY_API_BASE_URL;
       delete process.env.COGNIGY_API_KEY;
       expect(() => loadConfig()).toThrow(/setup/);
+    });
+  });
+
+  describe("API key in the credential store", () => {
+    const URL = "https://api-trial.cognigy.ai";
+
+    function storeWith(entry: string, key: string) {
+      const store = memorySecretStore();
+      store.entries.set(entry, key);
+      secretStoreFor.mockReturnValue(store);
+      return store;
+    }
+
+    it("follows the reference in the setup file", () => {
+      delete process.env.COGNIGY_API_BASE_URL;
+      delete process.env.COGNIGY_API_KEY;
+      storeWith("default", "stored-key");
+      readUserConfigFile.mockReturnValue({
+        COGNIGY_API_BASE_URL: URL,
+        COGNIGY_API_KEY_REF: "keychain:default",
+      });
+      const config = loadConfig();
+      expect(config.apiBaseUrl).toBe(URL);
+      expect(config.apiKey).toBe("stored-key");
+    });
+
+    it("follows a reference in the environment without reading the file", () => {
+      // Claude Desktop: its connector's env carries the URL and a reference.
+      process.env.COGNIGY_API_BASE_URL = URL;
+      delete process.env.COGNIGY_API_KEY;
+      process.env.COGNIGY_API_KEY_REF = "keychain:claude-desktop";
+      storeWith("claude-desktop", "desktop-key");
+      expect(loadConfig().apiKey).toBe("desktop-key");
+      expect(readUserConfigFile).not.toHaveBeenCalled();
+    });
+
+    it("lets COGNIGY_API_KEY win over any reference, without asking the store", () => {
+      process.env.COGNIGY_API_BASE_URL = URL;
+      process.env.COGNIGY_API_KEY = "env-key";
+      process.env.COGNIGY_API_KEY_REF = "keychain:claude-desktop";
+      expect(loadConfig().apiKey).toBe("env-key");
+      expect(secretStoreFor).not.toHaveBeenCalled();
+    });
+
+    it("says how to fix a reference that leads nowhere", () => {
+      delete process.env.COGNIGY_API_BASE_URL;
+      delete process.env.COGNIGY_API_KEY;
+      secretStoreFor.mockReturnValue(memorySecretStore());
+      readUserConfigFile.mockReturnValue({
+        COGNIGY_API_BASE_URL: URL,
+        COGNIGY_API_KEY_REF: "keychain:default",
+      });
+      expect(() => loadConfig()).toThrow(
+        /has no entry "default".*cognigy-setup.*COGNIGY_API_KEY/,
+      );
+    });
+
+    it("does not fall back to the setup file when the environment's reference fails", () => {
+      // The file may hold another tenant's key than the URL in the environment.
+      process.env.COGNIGY_API_BASE_URL = URL;
+      delete process.env.COGNIGY_API_KEY;
+      process.env.COGNIGY_API_KEY_REF = "keychain:claude-desktop";
+      secretStoreFor.mockReturnValue(memorySecretStore());
+      readUserConfigFile.mockReturnValue({ COGNIGY_API_KEY: "file-key" });
+      expect(() => loadConfig()).toThrow(/has no entry "claude-desktop"/);
+    });
+
+    it("uses a key the file still holds when its reference fails", () => {
+      delete process.env.COGNIGY_API_BASE_URL;
+      delete process.env.COGNIGY_API_KEY;
+      readUserConfigFile.mockReturnValue({
+        COGNIGY_API_BASE_URL: URL,
+        COGNIGY_API_KEY_REF: "keychain:default",
+        COGNIGY_API_KEY: "file-key",
+      });
+      expect(loadConfig().apiKey).toBe("file-key");
+    });
+
+    it("points at the update when a store exists but the file holds the key", () => {
+      delete process.env.COGNIGY_API_BASE_URL;
+      delete process.env.COGNIGY_API_KEY;
+      secretStoreFor.mockReturnValue(memorySecretStore());
+      readUserConfigFile.mockReturnValue({
+        COGNIGY_API_BASE_URL: URL,
+        COGNIGY_API_KEY: "file-key",
+      });
+      const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        expect(loadConfig().apiKey).toBe("file-key");
+        const note = String(spy.mock.calls[0]?.[0]);
+        expect(note).toMatch(/not encrypted.*cognigy-setup update/);
+        expect(note).not.toContain("file-key");
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("stays quiet about a key in the file where no store exists", () => {
+      delete process.env.COGNIGY_API_BASE_URL;
+      delete process.env.COGNIGY_API_KEY;
+      readUserConfigFile.mockReturnValue({
+        COGNIGY_API_BASE_URL: URL,
+        COGNIGY_API_KEY: "file-key",
+      });
+      const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        loadConfig();
+        expect(spy).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 

@@ -15,7 +15,7 @@ Covers the **Claude Code CLI** and the **Claude Desktop "Code" tab** — since t
 
 It adds the `Cognigy/cognigy-plugin` marketplace, installs the plugin at user scope, and routes your API key into the OS keychain via `claude plugin install --config`. Restart Claude Code (or run `/reload-plugins`) and you're done.
 
-**No `claude` CLI on PATH?** The installer falls back to writing `~/.cognigy-plugin/config.json` (`chmod 600`) and prints the commands to finish by hand:
+**No `claude` CLI on PATH?** The installer falls back to saving the credentials itself (API key in your operating system's credential store, URL in `~/.cognigy-plugin/config.json`) and prints the commands to finish by hand:
 
 ```
 /plugin marketplace add Cognigy/cognigy-plugin

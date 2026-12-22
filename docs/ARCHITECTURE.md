@@ -9,6 +9,7 @@
 - `src/utils/` — Utilities (logging, rate limiting, etc.)
 - `plugin/skills/<id>/SKILL.md` — workflow knowledge as plugin skills (hand-authored, auto-load on intent in clients that support skills, e.g. Claude Code, Antigravity). Always-on guidance lives in `src/instructions.ts`
 - `src/install/` — per-client installers: `claudeCode.ts` (plugin CLI), `claudeDesktop.ts` (connector in `claude_desktop_config.json`), `antigravity.ts` (builds and installs a native Antigravity plugin directly, without needing the `agy` CLI), `desktopLauncher.ts` (auto-updating engine shim shared by Desktop and Antigravity)
+- `src/secretStore.ts` + `src/credentials.ts` — where the installer keeps the API key: the operating system's credential store (macOS keychain, Windows DPAPI, Linux Secret Service), reached through OS tools with no native dependency. Config files hold a reference (`COGNIGY_API_KEY_REF`) in place of the key
 
 ## Why 16 Tools Instead of 359?
 

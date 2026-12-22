@@ -87,16 +87,20 @@ Cursor is the one client that needs no installer at all: it collects your creden
 <details>
 <summary>Scripting / CI</summary>
 
-Skip the prompts with flags:
+Skip the prompts with flags, and hand over the API key in the `COGNIGY_API_KEY` environment variable (in CI, map it from your secret store):
 
 ```
 npx -y -p @cognigy/plugin-engine@latest cognigy-setup \
   --client claude-code --client claude-desktop --client codex \
   --client antigravity --client other-hosts \
-  --api-base-url https://api-trial.cognigy.ai --api-key <key>
+  --api-base-url https://api-trial.cognigy.ai
 ```
 
 `--client` is repeatable; valid values are `claude-code`, `claude-desktop`, `codex`, `antigravity`, and `other-hosts`. Omit it in interactive mode to pick from the menu.
+
+`--api-key <key>` still works, but it shows the key in the shell history and in the process list, so the installer warns when you use it.
+
+On a machine without a credential store (a container, a Linux server without a keyring) the installer stops instead of saving the key unencrypted. Add `--allow-plaintext` to accept that. See [Configuration](#configuration).
 
 </details>
 
@@ -113,7 +117,7 @@ The installer doubles as a manager:
 ```
 npx -y -p @cognigy/plugin-engine@latest cognigy-setup status      # what's installed, per client, + latest available
 npx -y -p @cognigy/plugin-engine@latest cognigy-setup update      # pull the latest where it isn't automatic
-npx -y -p @cognigy/plugin-engine@latest cognigy-setup uninstall   # remove from every client (--client narrows it; --purge also clears ~/.cognigy-plugin)
+npx -y -p @cognigy/plugin-engine@latest cognigy-setup uninstall   # remove from every client (--client narrows it; --purge also clears ~/.cognigy-plugin and the stored API key)
 ```
 
 Beyond the MCP tools, the plugin ships **skills** and **agents** that surface the workflows automatically:
@@ -123,16 +127,39 @@ Beyond the MCP tools, the plugin ships **skills** and **agents** that surface th
 
 ## Configuration
 
-The [installer](#installation) collects your **Cognigy API base URL** and **API key** and stores them per client:
+The [installer](#installation) collects your **Cognigy API base URL** and **API key**. The API key goes into your operating system's credential store, not into a file:
 
-- **Claude Code:** in the system **keychain**.
-- **Claude Desktop:** in `claude_desktop_config.json` (`chmod 600`).
-- **Every client:** in `~/.cognigy-plugin/config.json` (`chmod 600`). ChatGPT + Codex, Antigravity and other hosts use only this file, so their client configs carry no secrets.
+| Operating system | Where the API key is kept                                                                |
+| ---------------- | ---------------------------------------------------------------------------------------- |
+| macOS            | The login keychain (entries named `cognigy-plugin`)                                      |
+| Windows          | Encrypted for your Windows account (DPAPI), in `~/.cognigy-plugin/secrets.dpapi.json`    |
+| Linux            | The Secret Service keyring (GNOME Keyring, KWallet), through `secret-tool` (`libsecret`) |
 
-How the engine finds them:
+What each client's files hold:
 
-- **Environment variables first.** Claude Code and Claude Desktop pass `COGNIGY_API_BASE_URL` and `COGNIGY_API_KEY` to the engine.
-- **Then the file.** If either is missing for a launch, the engine reads `~/.cognigy-plugin/config.json`.
+- **Claude Code:** nothing of ours. Claude Code keeps both values itself, the key in the system **keychain**.
+- **Claude Desktop:** `claude_desktop_config.json` holds the URL and a reference to the key (`COGNIGY_API_KEY_REF`).
+- **ChatGPT + Codex, Antigravity and other hosts:** `~/.cognigy-plugin/config.json` holds the URL and a reference to the key. Their client configs carry no secrets.
+
+**No credential store on the machine?** That is a container, or a Linux machine without a keyring or without `secret-tool`. The installer says so and asks before it saves the key unencrypted in the files above (owner-only, `chmod 600`; Windows ignores that mode). To keep the key off the disk, set `COGNIGY_API_BASE_URL` and `COGNIGY_API_KEY` in your AI client's environment instead.
+
+**Installed with an earlier version?** Then the key itself is still in those files. Move it into the credential store:
+
+```
+npx -y -p @cognigy/plugin-engine@latest cognigy-setup update
+```
+
+Update the plugin in every client afterwards: an engine from before this change cannot read the key from the store.
+
+**What this protects.** Copies of your home directory (backups, sync tools, support bundles) and tools that scan it for secrets no longer contain the key. A program that runs under your account can still ask the credential store for it, as the engine does.
+
+**Not covered yet:** environments you add with `cognigy-envs`. Their keys are in `~/.cognigy-plugin/environments.json`, unencrypted.
+
+How the engine finds the credentials:
+
+- **Environment variables first.** Claude Code passes `COGNIGY_API_BASE_URL` and `COGNIGY_API_KEY` to the engine. Claude Desktop passes the URL and `COGNIGY_API_KEY_REF`. A `COGNIGY_API_KEY` in the environment always wins.
+- **Then the file.** If the URL or the key is missing for a launch, the engine reads `~/.cognigy-plugin/config.json`.
+- **A reference is looked up in the credential store.** `COGNIGY_API_KEY_REF` names the store and the entry, for example `keychain:default`.
 - **Placeholders count as missing.** Hosts other than Claude Code don't implement `userConfig` and pass the manifest's `${user_config.cognigy_api_key}` through literally. Treating that as a real key would fail the request and hide the file.
 
 The optional variables below can be set in the MCP server `env` if you need to override defaults.
