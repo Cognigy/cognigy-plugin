@@ -1,3 +1,10 @@
+## [1.29.0](https://github.com/Cognigy/cognigy-plugin/compare/v1.28.0...v1.29.0) (2026-12-22)
+
+### Features
+
+* **agents:** build Flow Tools for AI Agents ([#100](https://github.com/Cognigy/cognigy-plugin/issues/100)) [skip ci] ([3e22477](https://github.com/Cognigy/cognigy-plugin/commit/3e224779dbde617cb17f4c2264476d429dce0f8c))
+* **agents:** session start hooks, and one closing node in hook Flows ([#101](https://github.com/Cognigy/cognigy-plugin/issues/101)) ([9b1e698](https://github.com/Cognigy/cognigy-plugin/commit/9b1e698941b710e975f4d7d29afdb86c0a34f79f))
+
 ## [1.28.0](https://github.com/Cognigy/cognigy-plugin/compare/v1.27.0...v1.28.0) (2026-12-22)
 
 ### Features
