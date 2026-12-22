@@ -24,10 +24,11 @@ A plugin that connects your AI assistant to the [Cognigy.AI](https://www.cognigy
 
 ## Features
 
-- **22 workflow tools** for agent creation, deployment, packaging, backup, voice setup, agent-to-agent (A2A) delegation and Simulator testing
+- **23 workflow tools** for agent creation, deployment, packaging, backup, voice setup, agent-to-agent (A2A) delegation, Simulator testing and Goals
 - **One-call agent setup**: creates Agent + Flow + AI Agent Job Node + REST Endpoint automatically
 - **Self-improvement loop**: talk to your agent, evaluate responses, update the job description, repeat
 - **Simulator testing**: create, run and schedule simulations that test an agent with simulated conversations, read the results, generate personas, and turn a CSV transcript into test scenarios
+- **Goals**: create and edit goals and their steps, track them in Flows with Track Goal nodes, and read goal results from Insights
 - **Knowledge store support**: attach RAG knowledge stores to agents as tools
 - **Browser voice deployment**: create Voice Gateway endpoints with WebRTC demo URLs
 - **Voice preview setup**: configure supported speech providers for voice experiences
@@ -151,6 +152,7 @@ The optional variables below can be set in the MCP server `env` if you need to o
 | `COGNIGY_ENDPOINT_BASE_URL`         | No       | derived | Endpoint host, when it cannot be derived from the API host     |
 | `COGNIGY_WEBCHAT_BASE_URL`          | No       | derived | Webchat host, when it cannot be derived from the API host      |
 | `COGNIGY_STATIC_FILES_BASE_URL`     | No       | derived | Static-files host, when it cannot be derived from the API host |
+| `COGNIGY_INSIGHTS_BASE_URL`         | No       | derived | Insights host, when it cannot be derived from the API host     |
 
 ### Audit attribution
 
@@ -184,15 +186,16 @@ If your network requires a proxy, set it in the MCP server `env` block (or expor
 
 ### Self-hosted and local clusters
 
-The engine talks to four Cognigy hosts: the API for everything, the endpoint host for `talk_to_agent`, and the webchat and static-files hosts for embed snippets. It derives the other three from `COGNIGY_API_BASE_URL` by swapping its `api` segment:
+The engine talks to five Cognigy hosts: the API for everything, the endpoint host for `talk_to_agent`, the webchat and static-files hosts for embed snippets, and the Insights host for goal results. It derives the other four from `COGNIGY_API_BASE_URL` by swapping its `api` segment:
 
 - `api-dev.cognigy.ai` → `endpoint-dev.cognigy.ai`
 - `cognigy-api-na1.nicecxone.com` → `cognigy-endpoint-na1.nicecxone.com`
 - a local cluster's `api.test` → `endpoint.test`
+- `api-dev.cognigy.ai` → `insights-api-dev.cognigy.ai` for the Insights host
 
 When that doesn't fit your setup:
 
-- **Hostnames without that pattern:** set `COGNIGY_ENDPOINT_BASE_URL`, `COGNIGY_WEBCHAT_BASE_URL` and `COGNIGY_STATIC_FILES_BASE_URL` explicitly. The engine warns at startup (`Could not derive the endpoint host`) when it had to fall back to the API host.
+- **Hostnames without that pattern:** set `COGNIGY_ENDPOINT_BASE_URL`, `COGNIGY_WEBCHAT_BASE_URL`, `COGNIGY_STATIC_FILES_BASE_URL` and `COGNIGY_INSIGHTS_BASE_URL` explicitly. The engine warns at startup (`Could not derive the endpoint host`) when it had to fall back to the API host.
 - **Self-signed certificates** are rejected with `DEPTH_ZERO_SELF_SIGNED_CERT`, because Node doesn't use the operating system's trust store. Point `NODE_EXTRA_CA_CERTS` at the certificate (or the local CA that issued it), as for a TLS-inspecting proxy above.
 
 ### Several Cognigy environments
@@ -420,6 +423,7 @@ https://wttr.in/Berlin?format=j1, then ask it what the weather is.
 | `audit_voice_agent`       | Write | Audit a voice agent against the Go-Live Checklist; reports by default, applies safe fixes on demand                   |
 | `manage_snapshots`        | Write | Create and restore project Snapshots so agent changes can be rolled back                                              |
 | `manage_simulations`      | Write | Create, run and schedule Simulator tests, read batch and run results, generate personas, import CSV transcripts       |
+| `manage_goals`            | Write | Create, edit and delete Goals and their steps, and read goal results from Insights                                    |
 
 Detailed workflow guidance (agent creation, knowledge/RAG, voice, webchat, A2A, flow nodes, packages, settings, LLM providers, tools, troubleshooting) ships as **skills** that load automatically when your request matches, in clients that support them (e.g. Claude Code) — see the **Skills** column in the client table under [Installation](#installation). The tools are built to be used with these skills: if the assistant skips steps or gets a Cognigy workflow wrong, check that the skills are loaded (in Claude Code, `/skills` lists them) and reinstall the plugin if they are missing.
 

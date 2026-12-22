@@ -224,6 +224,28 @@ export const RESOURCE_FILTERS: Record<string, (raw: any) => any> = {
         : {}),
     };
   },
+  // Goals (manage_goals). referenceId and step ids are kept: a Track Goal
+  // node's config takes them.
+  goal_summary: (r) => ({
+    id: rid(r),
+    referenceId: r.referenceId,
+    name: r.name,
+    description: r.description,
+  }),
+  goal: (r) => ({
+    id: rid(r),
+    referenceId: r.referenceId,
+    name: r.name,
+    description: r.description,
+    steps: (r.steps ?? []).map((s: any) => ({
+      id: rid(s),
+      name: s.name,
+      description: s.description,
+      type: s.type,
+      order: s.order,
+      metrics: s.metrics,
+    })),
+  }),
   // Simulator (manage_simulations). The UUID `referenceId` is dropped: a
   // simulation is addressed by its `_id` only, and showing both invites the
   // wrong one. flowId stays because the persona operations take it.

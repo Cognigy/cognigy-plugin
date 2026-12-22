@@ -64,6 +64,7 @@ import {
   resolveLocaleReferenceId,
 } from "./agentsV2.js";
 import { manageSimulations } from "./simulator.js";
+import { manageGoals } from "./goals.js";
 import { expandHome } from "../utils/localInputFile.js";
 import {
   evaluateAgentChecks,
@@ -1191,6 +1192,8 @@ export const BACKUP_WORTHY_TOOLS = new Set([
   // snapshots too. Creating one is not a change to an existing agent.
   "manage_agent",
   "manage_agent_components",
+  // Goals are in snapshots. Only update and a confirmed delete change one.
+  "manage_goals",
 ]);
 
 export class TaskFailedError extends Error {
@@ -1314,6 +1317,7 @@ export class ToolHandlers {
     manage_settings: schemas.manageSettingsSchema,
     manage_agent: schemas.manageAgentSchema,
     manage_agent_components: schemas.manageAgentComponentsSchema,
+    manage_goals: schemas.manageGoalsSchema,
   };
 
   /** Operations on multi-operation tools above that only READ. */
@@ -1354,6 +1358,12 @@ export class ToolHandlers {
     }
 
     const operation = args?.operation;
+    if (toolName === "manage_goals") {
+      return (
+        operation === "update" ||
+        (operation === "delete" && args?.confirm === true)
+      );
+    }
     // A new AI Agent or Flow, or a skill/tool not yet attached to one,
     // changes no existing agent.
     if (
@@ -1385,6 +1395,7 @@ export class ToolHandlers {
       "flowId",
       "id",
       "componentId",
+      "goalId",
       "projectId",
     ]) {
       const value = args?.[key];
@@ -1439,6 +1450,8 @@ export class ToolHandlers {
   private readonly resourcesCreatedThisSession = new Set<string>();
   /** Last pending read-modify-write per AI Agent (forAgent), so parallel changes queue up. */
   private readonly agentChanges = new Map<string, Promise<unknown>>();
+  /** Last pending update or delete per goal (forGoal): an update resends the stored name. */
+  private readonly goalChanges = new Map<string, Promise<unknown>>();
   /**
    * Highest backup version this session handed out. Version numbers come from
    * the project's existing backups, so without this floor a create → delete →
@@ -1453,6 +1466,8 @@ export class ToolHandlers {
     private staticFilesBaseUrl: string = "",
     /** AI Agents: `https://api-<host>` (service-agents root). */
     private agentsV2BaseUrl: string = "",
+    /** service-insights-api; empty when it could not be derived. */
+    private insightsBaseUrl: string = "",
   ) {}
 
   private sanitizeArgs(args: Record<string, any>): Record<string, any> {
@@ -10458,6 +10473,36 @@ export class ToolHandlers {
   }
 
   // =========================================================================
+  // manage_goals: goals through service-api, their results through Insights.
+  // =========================================================================
+  async handleManageGoals(args: any): Promise<any> {
+    const data = schemas.manageGoalsSchema.parse(args);
+    const run = () => manageGoals(this.apiClient, this.insightsBaseUrl, data);
+    if (data.operation === "update" || data.operation === "delete") {
+      return this.forGoal(data.goalId, run);
+    }
+    const result = await run();
+    // A goal made in this session is in no backup, so changing it needs no offer.
+    if (data.operation === "create" && typeof result?.id === "string") {
+      this.resourcesCreatedThisSession.add(result.id);
+    }
+    return result;
+  }
+
+  /**
+   * Run an update or delete of one goal after the previous one has finished,
+   * within this server only: a parallel rename could otherwise be undone by an
+   * update that resends the stored name.
+   */
+  private forGoal<T>(goalId: string, fn: () => Promise<T>): Promise<T> {
+    const run = (this.goalChanges.get(goalId) ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(fn);
+    this.goalChanges.set(goalId, run);
+    return run;
+  }
+
+  // =========================================================================
   // Main dispatcher
   // =========================================================================
   async handleToolCall(toolName: string, args: any): Promise<any> {
@@ -10554,6 +10599,9 @@ export class ToolHandlers {
           break;
         case "manage_simulations":
           result = await this.handleManageSimulations(args);
+          break;
+        case "manage_goals":
+          result = await this.handleManageGoals(args);
           break;
         default:
           throw new Error(`Unknown tool: ${toolName}`);

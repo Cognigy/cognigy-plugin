@@ -1,3 +1,9 @@
+## [1.28.0](https://github.com/Cognigy/cognigy-plugin/compare/v1.27.0...v1.28.0) (2026-12-22)
+
+### Features
+
+* **goals:** add manage_goals tool, Track Goal node and goals skill (CGY-54064) ([#99](https://github.com/Cognigy/cognigy-plugin/issues/99)) ([c49aeeb](https://github.com/Cognigy/cognigy-plugin/commit/c49aeeb9f0baccb77ba81af2aa1f471ca3270060))
+
 ## [1.27.0](https://github.com/Cognigy/cognigy-plugin/compare/v1.26.2...v1.27.0) (2026-12-03)
 
 ### Features

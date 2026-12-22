@@ -1049,7 +1049,7 @@
     },
     {
       "name": "manage_flow_nodes",
-      "description": "Manage the logic nodes inside a Cognigy flow and render the flow as a diagram. Operations: list (id, type, label, parentId, isDisabled when true; no config), get (one node with config), create (nodeType + config, placed by parentNodeId and mode), update (partial config or label; cases for switch/lookup nodes), delete, render (read-only ascii tree plus mermaid string, optionally a local HTML file; disabled nodes are left out). Nodes belong inside a tool branch: create the tool first and pass parentNodeId = toolNodeId with mode 'appendChild'; never add standalone nodes before the AI Agent Job Node. The exception is llmPrompt, a top-level node created only when the user asks for one by name. Tool nodes themselves are managed with create_tool / update_tool. Node types and config schemas are in the flow-nodes skill; an unsupported nodeType returns the current list, and Code-node code using APIs the runtime lacks is flagged in _hints.warning.",
+      "description": "Manage the logic nodes inside a Cognigy flow and render the flow as a diagram. Operations: list (id, type, label, parentId, isDisabled when true; no config), get (one node with config), create (nodeType + config, placed by parentNodeId and mode), update (partial config or label; cases for switch/lookup nodes), delete, render (read-only ascii tree plus mermaid string, optionally a local HTML file; disabled nodes are left out). Nodes belong inside a tool branch: create the tool first and pass parentNodeId = toolNodeId with mode 'appendChild'; never add standalone nodes before the AI Agent Job Node. Exceptions: llmPrompt, top-level only when the user asks for one by name, and trackGoal in a Flow without an AI Agent Job Node. Tool nodes themselves are managed with create_tool / update_tool. Node types and config schemas are in the flow-nodes skill; an unsupported nodeType returns the current list, and Code-node code using APIs the runtime lacks is flagged in _hints.warning.",
       "annotations": {
         "title": "Manage Flow Nodes",
         "readOnlyHint": false,
@@ -2769,7 +2769,7 @@
             "type": "array",
             "minItems": 1,
             "maxItems": 10,
-            "description": "Required like persona. { type: 'text', params: { name, text } } or { type: 'goalCompleted', params: { name, referenceId } }, referenceId a goal UUID only the user provides.",
+            "description": "Required like persona. { type: 'text', params: { name, text } } or { type: 'goalCompleted', params: { name, referenceId } }, referenceId a goal's UUID from manage_goals.",
             "items": {
               "type": "object",
               "properties": {
@@ -2910,6 +2910,142 @@
           "confirm": {
             "type": "boolean",
             "description": "delete, stop_batch: true deletes or stops; omitted returns a preflight."
+          }
+        },
+        "required": [
+          "operation",
+          "projectId"
+        ]
+      }
+    },
+    {
+      "name": "manage_goals",
+      "description": "Manage a project's Goals and read their results. Operations: list (names, optional name filter), get (with steps), create, update (steps replace the whole list), delete (a preflight until confirm is true; permanent); results reads an Insights goal report for a time range, optionally for one goal by name (PostgreSQL Insights only). Follow the goals skill.",
+      "annotations": {
+        "title": "Manage Goals",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "list",
+              "get",
+              "create",
+              "update",
+              "delete",
+              "results"
+            ]
+          },
+          "projectId": {
+            "type": "string",
+            "description": "24-char hex project ID."
+          },
+          "goalId": {
+            "type": "string",
+            "description": "24-char hex goal id: get, update, delete, results."
+          },
+          "name": {
+            "type": "string",
+            "description": "Goal name: required for create; list and results: the goal to match (case-insensitive)."
+          },
+          "description": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "description": "create, update: every step, in order; first is start, at least one completion. On update send each kept step as get returned it (id, description, metrics); left-out steps and fields are removed.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "start",
+                    "completion"
+                  ]
+                },
+                "order": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "metrics": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "_id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "currency",
+                          "duration",
+                          "revenue"
+                        ]
+                      },
+                      "value": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "delete: true deletes; omitted returns a preflight."
+          },
+          "report": {
+            "type": "string",
+            "enum": [
+              "goalsCompletionOverview",
+              "goalsPerformanceOverview",
+              "goalsPerformanceTotal",
+              "goalsMoneySaved",
+              "goalsTimeSaved",
+              "goalsRevenueEarned",
+              "goalsMoneySavedPerGoal",
+              "goalsTimeSavedPerGoal",
+              "goalsRevenueEarnedPerGoal"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "description": "results: range start, ISO 8601 date-time."
+          },
+          "to": {
+            "type": "string",
+            "description": "results: range end, ISO 8601 date-time."
+          },
+          "queryHash": {
+            "type": "string",
+            "description": "results: load a report an earlier call left pending; alone."
           }
         },
         "required": [

@@ -1539,3 +1539,169 @@ export const manageSimulationsSchema = z.discriminatedUnion("operation", [
 ]);
 
 export type ManageSimulationsInput = z.infer<typeof manageSimulationsSchema>;
+
+// ---------------------------------------------------------------------------
+// manage_goals: goal definitions (service-api) and goal results (Insights)
+// ---------------------------------------------------------------------------
+
+/**
+ * service-insights-api's goal report queries (PostgreSQL Insights) that read
+ * Goals events; keep in step with `GOAL_REPORTS` in its packages/goals-skill.
+ */
+export const GOAL_REPORTS = [
+  "goalsCompletionOverview",
+  "goalsPerformanceOverview",
+  "goalsPerformanceTotal",
+  "goalsMoneySaved",
+  "goalsTimeSaved",
+  "goalsRevenueEarned",
+  "goalsMoneySavedPerGoal",
+  "goalsTimeSavedPerGoal",
+  "goalsRevenueEarnedPerGoal",
+] as const;
+
+const goalStepSchema = z.object({
+  id: idSchema.optional(),
+  name: z.string().min(1),
+  description: z.string().optional(),
+  type: z.enum(["start", "completion"]).optional(),
+  order: z.number().int().min(0).optional(),
+  metrics: z
+    .array(
+      z.object({
+        _id: idSchema.optional(),
+        name: z.string().optional(),
+        description: z.string().optional(),
+        type: z.enum(["currency", "duration", "revenue"]).optional(),
+        value: z.number().optional(),
+      }),
+    )
+    .optional(),
+});
+
+/**
+ * A goal's step list as the Goals page allows it: the start step first and at
+ * least one completion step after it. service-api accepts other lists, but
+ * such a goal can never be completed.
+ */
+const goalStepsSchema = z
+  .array(goalStepSchema)
+  .min(1, "steps needs at least a start step and a completion step.")
+  .superRefine((steps, ctx) => {
+    const ids = steps.map((s) => s.id).filter((id) => id !== undefined);
+    if (new Set(ids).size !== ids.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Each step id may appear only once in steps.",
+      });
+    }
+    const problem = goalStepsProblem(steps.map((s) => s.type));
+    if (problem)
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+  });
+
+function goalStepsProblem(
+  types: Array<string | undefined>,
+): string | undefined {
+  if (types.length < 2) {
+    return "steps needs at least a start step and a completion step.";
+  }
+  if (types[0] !== "start") return 'The first step must have type "start".';
+  if (types.slice(1).includes("start")) {
+    return 'Only the first step has type "start".';
+  }
+  if (!types.includes("completion")) {
+    return 'At least one step after the start step must have type "completion".';
+  }
+  return undefined;
+}
+
+const isoDateTime = z.string().datetime({ offset: true });
+
+export const manageGoalsSchema = z.discriminatedUnion("operation", [
+  z.object({
+    operation: z.literal("list"),
+    projectId: idSchema,
+    name: z.string().trim().min(1).optional(),
+  }),
+  z.object({
+    operation: z.literal("get"),
+    projectId: idSchema,
+    goalId: idSchema,
+  }),
+  z.object({
+    operation: z.literal("create"),
+    projectId: idSchema,
+    name: z.string().trim().min(1),
+    description: z.string().optional(),
+    steps: goalStepsSchema.optional(),
+  }),
+  z
+    .object({
+      operation: z.literal("update"),
+      projectId: idSchema,
+      goalId: idSchema,
+      name: z.string().trim().min(1).optional(),
+      description: z.string().optional(),
+      steps: goalStepsSchema.optional(),
+    })
+    .refine(
+      (d) =>
+        d.name !== undefined ||
+        d.description !== undefined ||
+        d.steps !== undefined,
+      { message: "update needs at least one of name, description or steps." },
+    ),
+  z.object({
+    operation: z.literal("delete"),
+    projectId: idSchema,
+    goalId: idSchema,
+    confirm: z.boolean().optional(),
+  }),
+  z
+    .object({
+      operation: z.literal("results"),
+      projectId: idSchema,
+      report: z.enum(GOAL_REPORTS).optional(),
+      from: isoDateTime.optional(),
+      to: isoDateTime.optional(),
+      name: z.string().trim().min(1).optional(),
+      goalId: idSchema.optional(),
+      queryHash: z
+        .string()
+        .regex(
+          /^[0-9a-f]{8,128}$/i,
+          "queryHash is the hex id of a pending report.",
+        )
+        .optional(),
+    })
+    .refine((d) => !!d.queryHash || (!!d.report && !!d.from && !!d.to), {
+      message:
+        "results needs report, from and to, or the queryHash of a pending report.",
+      path: ["report"],
+    })
+    .refine(
+      (d) =>
+        !d.queryHash ||
+        (d.report === undefined &&
+          d.from === undefined &&
+          d.to === undefined &&
+          d.name === undefined &&
+          d.goalId === undefined),
+      {
+        message:
+          "Pass either queryHash, to load a pending report, or report, from and to, to start a new one. Not both.",
+        path: ["queryHash"],
+      },
+    )
+    .refine((d) => !(d.name && d.goalId), {
+      message: "Pass name or goalId, not both.",
+      path: ["goalId"],
+    })
+    .refine((d) => !d.from || !d.to || Date.parse(d.from) < Date.parse(d.to), {
+      message: "from must be before to.",
+      path: ["from"],
+    }),
+]);
+
+export type ManageGoalsInput = z.infer<typeof manageGoalsSchema>;
