@@ -861,6 +861,356 @@ describe("manage_agent_components", () => {
     expect(r.referenceId).toBe("s-ref");
   });
 
+  it("creates a Flow Tool and returns its Flow's Start and Tool Result nodes", async () => {
+    const flowId = "6b119f7894cc15c697b9aa0c";
+    const api = routedApi({
+      [`POST ${V1}/v1/tools`]: () => ({
+        id: "tool-1",
+        referenceId: "tool-ref",
+        name: "Order status",
+        source: "toolFlow",
+        flowReferenceId: "flow-ref",
+        flowId,
+      }),
+      [`GET /v2.0/flows/${flowId}/chart`]: () => ({
+        nodes: [
+          { _id: "final-1", type: "resolveToolResultFinal" },
+          { _id: "start-1", type: "start" },
+        ],
+      }),
+    });
+    const parameters = [
+      { key: "orderId", name: "Order ID", mode: "aiFilled", type: "string" },
+    ];
+    // The LLM fills the name, so it must be the key (a space breaks the turn).
+    const sent = [{ ...parameters[0], name: "orderId" }];
+    const r: any = await handlers(api).handleToolCall(
+      "manage_agent_components",
+      {
+        operation: "create",
+        component: "tool",
+        projectId: ID.project,
+        config: {
+          source: "toolFlow",
+          name: "Order status",
+          description: "Look up an order",
+          parameters,
+        },
+      },
+    );
+
+    expect(api.post.mock.calls[0][1]).toEqual({
+      source: "toolFlow",
+      name: "Order status",
+      description: "Look up an order",
+      parameters: sent,
+      projectId: ID.project,
+    });
+    expect(r).toMatchObject({
+      source: "toolFlow",
+      flowReferenceId: "flow-ref",
+      flowId,
+      startNodeId: "start-1",
+      closingNodeId: "final-1",
+    });
+    expect(r._hints.action).toContain('parentNodeId: "start-1"');
+    expect(r._hints.action).toContain("input.toolArgs");
+  });
+
+  it("says so when Flow Tools are off, creating nothing", async () => {
+    const api = routedApi({
+      [`POST ${V1}/v1/tools`]: () => {
+        throw httpError(400, "toolFlow tools are not available");
+      },
+    });
+    const r: any = await handlers(api).handleToolCall(
+      "manage_agent_components",
+      {
+        operation: "create",
+        component: "tool",
+        projectId: ID.project,
+        config: {
+          source: "toolFlow",
+          name: "X",
+          description: "Y",
+          parameters: [],
+        },
+      },
+    );
+    expect(r).toMatchObject({
+      error: "flow_tools_unavailable",
+      changed: false,
+    });
+  });
+
+  it("still returns a created Flow Tool when its Flow can't be read", async () => {
+    const api = routedApi({
+      [`POST ${V1}/v1/tools`]: () => ({
+        id: "tool-1",
+        referenceId: "tool-ref",
+        source: "toolFlow",
+        flowId: "flow-1",
+      }),
+      "GET /v2.0/flows/flow-1/chart": () => {
+        throw httpError(502);
+      },
+    });
+    const r: any = await handlers(api).handleToolCall(
+      "manage_agent_components",
+      {
+        operation: "create",
+        component: "tool",
+        projectId: ID.project,
+        config: {
+          source: "toolFlow",
+          name: "X",
+          description: "Y",
+          parameters: [],
+        },
+      },
+    );
+    expect(r).toMatchObject({ id: "tool-1", flowId: "flow-1" });
+    expect(r._hints.action).toContain('operation: "list", flowId: "flow-1"');
+  });
+
+  it("adds a Flow Tool's flowId on get, paging the Flow list", async () => {
+    const page = (n: number, from: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        _id: `flow-${from + i}`,
+        referenceId: `ref-${from + i}`,
+      }));
+    const api = routedApi({
+      [`GET ${V1}/v1/tools/tool-1`]: () => ({
+        id: "tool-1",
+        source: "toolFlow",
+        flowReferenceId: "ref-120",
+      }),
+      "GET /v2.0/flows": (_b: any, config: any) => ({
+        items: config.params.skip === 0 ? page(100, 0) : page(30, 100),
+      }),
+    });
+    const r: any = await handlers(api).handleToolCall(
+      "manage_agent_components",
+      {
+        operation: "get",
+        component: "tool",
+        projectId: ID.project,
+        componentId: "tool-1",
+      },
+    );
+    expect(r.flowId).toBe("flow-120");
+    expect(api.get).toHaveBeenCalledWith("/v2.0/flows", {
+      params: { projectId: ID.project, kind: "tool", limit: 100, skip: 100 },
+    });
+  });
+
+  it("still returns a Flow Tool on get when its Flow can't be looked up", async () => {
+    const api = routedApi({
+      [`GET ${V1}/v1/tools/tool-1`]: () => ({
+        id: "tool-1",
+        source: "toolFlow",
+        flowReferenceId: "ref-1",
+      }),
+      "GET /v2.0/flows": () => {
+        throw httpError(403, "Forbidden");
+      },
+    });
+    const r: any = await handlers(api).handleToolCall(
+      "manage_agent_components",
+      {
+        operation: "get",
+        component: "tool",
+        projectId: ID.project,
+        componentId: "tool-1",
+      },
+    );
+    expect(r).toMatchObject({ id: "tool-1", flowReferenceId: "ref-1" });
+    expect(r.flowId).toBeUndefined();
+    expect(r._hints.warning).toContain("no flowId");
+  });
+
+  it("builds a new Flow Tool's Flow from the tool node set, without a backup hold", async () => {
+    const flowId = "6b119f7894cc15c697b9aa0c";
+    const api = routedApi({
+      [`POST ${V1}/v1/tools`]: () => ({
+        id: "tool-1",
+        referenceId: "tool-ref",
+        source: "toolFlow",
+        flowId,
+      }),
+      [`GET /v2.0/flows/${flowId}/chart`]: () => ({ nodes: [] }),
+      [`POST /v2.0/flows/${flowId}/chart/nodes`]: (body: any) => {
+        if (body.extension !== "@cognigy/basic-nodes-tool")
+          throw httpError(
+            400,
+            "Node type 'code' is not available in a Flow of kind 'tool'.",
+          );
+        return { _id: "node-1" };
+      },
+      [`GET /v2.0/flows/${flowId}`]: () => ({ _id: flowId, kind: "tool" }),
+    });
+    const h = handlers(api);
+    await h.handleToolCall("manage_agent_components", {
+      operation: "create",
+      component: "tool",
+      projectId: ID.project,
+      config: {
+        source: "toolFlow",
+        name: "X",
+        description: "Y",
+        parameters: [],
+      },
+    });
+    const r: any = await h.handleToolCall("manage_flow_nodes", {
+      operation: "create",
+      flowId,
+      parentNodeId: "6b119f7894cc15c697b9aa0f",
+      mode: "append",
+      nodeType: "code",
+      label: "Look Up Order",
+      config: { code: "context.order = input.toolArgs.orderId;" },
+    });
+    expect(r.nodeId).toBe("node-1");
+    expect(api.post).toHaveBeenCalledTimes(3);
+  });
+
+  it("replaces a Flow Tool's result instead of merging the old fields in", async () => {
+    const flowId = "6b119f7894cc15c697b9aa0c";
+    const nodeId = "6b119f7894cc15c697b9aa11";
+    const api = routedApi({
+      [`GET /v2.0/flows/${flowId}/chart/nodes/${nodeId}`]: () => ({
+        _id: nodeId,
+        type: "resolveToolResultFinal",
+        config: {
+          resultType: "json",
+          resultJson: { status: "{{context.s}}", address: "{{context.a}}" },
+        },
+      }),
+      [`PATCH /v2.0/flows/${flowId}/chart/nodes/${nodeId}`]: () => ({}),
+    });
+    await handlers(api).handleManageFlowNodes({
+      operation: "update",
+      flowId,
+      nodeId,
+      config: { resultJson: { status: "{{context.s}}" } },
+    });
+    expect(api.patch.mock.calls[0][1].config).toEqual({
+      resultType: "json",
+      resultJson: { status: "{{context.s}}" },
+    });
+  });
+
+  it("saves an updated Flow Tool's invalid parameter names as their keys", async () => {
+    const api = routedApi({
+      [`GET ${V1}/v1/tools/tool-1`]: () => ({
+        id: "tool-1",
+        source: "toolFlow",
+        parameters: [],
+      }),
+      [`PATCH ${V1}/v1/tools/tool-1`]: (body: any) => ({
+        id: "tool-1",
+        ...body,
+      }),
+    });
+    const h = handlers(api);
+    await h.handleToolCall("manage_snapshots", {
+      operation: "decline",
+      projectId: ID.project,
+    });
+    await h.handleToolCall("manage_agent_components", {
+      operation: "update",
+      component: "tool",
+      projectId: ID.project,
+      componentId: "tool-1",
+      config: {
+        parameters: [
+          {
+            key: "orderId",
+            name: "Order ID",
+            mode: "aiFilled",
+            type: "string",
+          },
+          // A valid name stays: the tool's Flow reads input.toolArgs.city.
+          { key: "cityKey", name: "city", mode: "aiFilled", type: "string" },
+        ],
+      },
+    });
+    const sent = api.patch.mock.calls[0][1].parameters;
+    expect(sent.map((p: any) => p.name)).toEqual(["orderId", "city"]);
+  });
+
+  it("saves the keys as names after a map-shaped Flow Tool parameter update", async () => {
+    const api = routedApi({
+      [`GET ${V1}/v1/tools/tool-1`]: () => ({
+        id: "tool-1",
+        source: "toolFlow",
+        parameters: [
+          {
+            key: "orderId",
+            name: "Order ID",
+            mode: "aiFilled",
+            type: "string",
+          },
+          { key: "cityKey", name: "city", mode: "aiFilled", type: "string" },
+        ],
+      }),
+      [`PATCH ${V1}/v1/tools/tool-1`]: (body: any) => ({
+        id: "tool-1",
+        ...body,
+      }),
+    });
+    const h = handlers(api);
+    await h.handleToolCall("manage_snapshots", {
+      operation: "decline",
+      projectId: ID.project,
+    });
+    await h.handleToolCall("manage_agent_components", {
+      operation: "update",
+      component: "tool",
+      projectId: ID.project,
+      componentId: "tool-1",
+      config: {
+        parameters: {
+          orderId: { mode: "aiFilled", description: "The order number" },
+        },
+      },
+    });
+    expect(api.patch.mock.calls[0][1].parameters[0]).toMatchObject({
+      key: "orderId",
+      name: "orderId",
+      mode: "aiFilled",
+    });
+    expect(api.patch.mock.calls[0][1].parameters[1].name).toBe("city");
+  });
+
+  it("passes a node refusal on in a Flow that is not a Flow Tool's", async () => {
+    const flowId = "6b119f7894cc15c697b9aa0c";
+    const api = routedApi({
+      [`POST /v2.0/flows/${flowId}/chart/nodes`]: () => {
+        throw httpError(
+          400,
+          "Node type 'code' is not available in a Flow of kind 'preTurnFlow'.",
+        );
+      },
+      [`GET /v2.0/flows/${flowId}`]: () => ({
+        _id: flowId,
+        kind: "preTurnFlow",
+      }),
+    });
+    await expect(
+      handlers(api).handleManageFlowNodes({
+        operation: "create",
+        flowId,
+        parentNodeId: "6b119f7894cc15c697b9aa0f",
+        mode: "append",
+        nodeType: "code",
+        label: "Look Up Order",
+        config: { code: "context.x = 1;" },
+      }),
+    ).rejects.toThrow("kind 'preTurnFlow'");
+    expect(api.post).toHaveBeenCalledTimes(1);
+  });
+
   it("holds attaching a new skill to an older agent", async () => {
     const api = routedApi({
       [`POST ${V1}/v1/skills`]: () => ({ id: ID.skill, referenceId: "s-ref" }),

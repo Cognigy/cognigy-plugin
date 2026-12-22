@@ -1,11 +1,11 @@
 ---
 name: flow-nodes
-description: "Use when adding, editing or debugging custom logic inside a Cognigy tool branch with manage_flow_nodes (code, HTTP Request, if/else and other nodes), or when rendering/visualizing a flow as a diagram — supported node types, config schemas, placement rules, the tool-first workflow, and the render operation."
+description: "Use when adding, editing or debugging custom logic inside a Cognigy tool branch or a Flow Tool's Flow with manage_flow_nodes (code, HTTP Request, if/else and other nodes), or when rendering/visualizing a flow as a diagram — supported node types, config schemas, placement rules, the tool-first workflow, and the render operation."
 ---
 
 # Flow Node Reference
 
-> Flow nodes belong to legacy AI Agents and other flows. AI Agents built with `manage_agent` have no flow to edit; their custom logic goes into tools and skills (`manage_agent_components`).
+> Flow nodes belong to legacy AI Agents and other flows. AI Agents built with `manage_agent` have no flow to edit; their custom logic goes into tools and skills (`manage_agent_components`). The exceptions are the Flows such an agent runs: a Flow Tool's Flow and a pre-turn hook Flow (see "Flows an AI Agent runs" below). The tool-branch rules that follow do not apply to them.
 
 Use `manage_flow_nodes` to add logic nodes **inside tool branches only**. Nodes are helpers for tools: they must ALWAYS be created under a tool, never as standalone pre-agent nodes. Exception: in a Flow without an AI Agent Job node (a classic Flow), `trackGoal` nodes go at the top level, where each goal step happens (see the [trackGoal section](#trackgoal---track-goal)).
 
@@ -34,6 +34,13 @@ Nodes MUST be placed inside tool branches using `parentNodeId` and `mode`, excep
 
 - **Inside a tool (primary use case)**: Set `parentNodeId` to the tool node ID (from `create_tool`) and `mode` to `appendChild`. The handler automatically places the node in the correct execution chain (before the Resolve Tool Action node). Both `appendChild` and `append` work correctly when targeting a tool node.
 - **After a sibling**: Set `parentNodeId` to an existing node within the branch and `mode` to `append` to place after it.
+
+## Flows an AI Agent runs
+
+A Flow Tool's Flow (agent-creation skill, "A Flow as a tool") and a pre-turn hook Flow have no AI Agent node and no tool branches. They start with Start and end with their closing node (Tool Result, or Continue to AI Agent), which the platform or `create_flow` already put in place.
+
+- **Placement:** the first node `mode: "append"` on the Start node, each next one `mode: "append"` on the node before it, so the closing node stays last. Branches go inside `ifThenElse` / `lookup` children as usual.
+- **Flow Tool:** the arguments are in `input.toolArgs.<key>`. The plugin picks the Flow Tool's node set on its own. Logic, `code`, `httpRequest`, `setSessionContext`, `say`, `initAppSession`, `getXAppSessionPin`, `showXAppHtml` and `showXAppAdaptiveCard` work there, and `goTo` only jumps within the same Flow; `question`, `wait` and the AI Agent nodes are refused with "Node type '…' is not available in a Flow of kind 'tool'". Set what the tool returns on its **Tool Result** node (type `resolveToolResultFinal`) with `update`: `config: { resultType: "json", resultJson: { "<field>": "{{context.<path>}}" } }` or `{ resultType: "text", resultText }`. Only that result reaches the agent.
 
 ## Readability
 
@@ -118,7 +125,7 @@ The last node of an AI Agent's pre-turn hook Flow (agent-creation skill, "Pre-tu
 
 Category: service
 
-Ends a Flow that an AI Agent runs through its Execute Tool Flow tool (agent-creation skill, "A Flow as a tool"): its `answer` is what the tool call returns. The call's arguments are in `input.data.toolArgs`. Only allowed in a Flow of kind `flowExecutionTool`; `manage_agent { operation: "create_flow", flowType: "tool" }` places it already. The first Tool Result that runs answers and stops the Flow.
+Ends a Flow that an AI Agent runs through its deprecated Execute Tool Flow tool (agent-creation skill, "A Flow as a tool"; a Flow Tool's Flow has its own Tool Result, see "Flows an AI Agent runs"): its `answer` is what the tool call returns. The call's arguments are in `input.data.toolArgs`. Only allowed in a Flow of kind `flowExecutionTool`; `manage_agent { operation: "create_flow", flowType: "tool" }` places it already. The first Tool Result that runs answers and stops the Flow.
 
 **Config:**
 - `answer` (required) — CognigyScript, e.g. `"Order {{input.data.toolArgs.orderId}} ships on {{context.shipDate}}"`

@@ -3892,8 +3892,33 @@ export class ToolHandlers {
           total: res?.total ?? items.length,
         };
       }
-      case "get":
-        return this.apiClient.get(`${base}/${data.componentId}`, { params });
+      case "get": {
+        const record: any = await this.apiClient.get(
+          `${base}/${data.componentId}`,
+          { params },
+        );
+        // A Flow Tool names its Flow by referenceId; manage_flow_nodes needs the Flow's id.
+        if (record?.source !== "toolFlow" || !record.flowReferenceId)
+          return record;
+        // Best-effort: a key that reads tools may not list Flows.
+        const flowId = await this.toolFlowId(
+          data.projectId,
+          record.flowReferenceId,
+        ).catch(() => null);
+        if (flowId === null)
+          return withHints(record, {
+            warning:
+              "Its Flow could not be looked up, so the result has no flowId. flowReferenceId names the Flow.",
+          });
+        return flowId
+          ? withHints(
+              { ...record, flowId },
+              {
+                action: `Read or change its Flow with manage_flow_nodes { flowId: "${flowId}" }. The tool's arguments are in input.toolArgs.`,
+              },
+            )
+          : record;
+      }
       case "create": {
         let body: any = { ...data.config, projectId: data.projectId };
         if (body.builtinSlug === VOICE_SETTINGS_SLUG) {
@@ -3921,40 +3946,93 @@ export class ToolHandlers {
         }
         if (data.component === "skill" && body.builtinSlug && !body.source)
           body.source = "builtin";
-        const created: any = await this.apiClient.post(base, body);
-        for (const key of [created?.id, created?.referenceId]) {
+        const flowTool =
+          data.component === "tool" && body.source === "toolFlow";
+        if (flowTool && Array.isArray(body.parameters))
+          body.parameters = flowToolParameters(body.parameters);
+        let created: any;
+        try {
+          created = await this.apiClient.post(base, body);
+        } catch (error: any) {
+          // service-agents refuses the source while FEATURE_ENABLE_FLOW_BASED_TOOLS is off.
+          if (
+            flowTool &&
+            /toolFlow tools are not available/.test(error?.message)
+          )
+            return withHints(
+              { error: "flow_tools_unavailable", changed: false },
+              {
+                action:
+                  "Flow Tools are not enabled on this environment: tell the user. The deprecated Execute Tool Flow tool still works there (manage_agent create_flow { flowType: 'tool' }).",
+              },
+            );
+          throw error;
+        }
+        // A Flow Tool's Flow is new too, so building it needs no backup.
+        for (const key of [
+          created?.id,
+          created?.referenceId,
+          created?.flowId,
+        ]) {
           if (key) this.resourcesCreatedThisSession.add(String(key));
         }
-        const summary = summarizeComponent(data.component, created ?? {});
-        if (!data.agentId) return summary;
-        const attached = await this.attachComponent(
-          data,
-          data.agentId,
-          created.referenceId,
-          true,
-        );
-        return { ...summary, attached };
+        let summary = summarizeComponent(data.component, created ?? {});
+        let hints: ResponseHints | undefined;
+        if (flowTool && created?.flowId) {
+          // The platform makes the tool's Flow with Start and a Tool Result node.
+          // The tool exists now: a failed read must not hide that, or a retry
+          // would hit the unique tool name. The hint then says to list the nodes.
+          const { startNodeId, closingNodeId } = await this.flowStartAndClosing(
+            created.flowId,
+            "resolveToolResultFinal",
+          ).catch(() => ({ startNodeId: undefined, closingNodeId: undefined }));
+          summary = {
+            ...summary,
+            flowId: created.flowId,
+            startNodeId,
+            closingNodeId,
+          };
+          hints = {
+            action: flowToolBuildAction(
+              created.flowId,
+              startNodeId,
+              closingNodeId,
+            ),
+          };
+        }
+        const attached = data.agentId
+          ? await this.attachComponent(
+              data,
+              data.agentId,
+              created.referenceId,
+              true,
+            )
+          : undefined;
+        const result = attached ? { ...summary, attached } : summary;
+        return hints ? withHints(result, hints) : result;
       }
       case "update": {
         const body: any = { ...data.config };
         // A builtin tool's parameters may be given as a key→value map; lay it
         // over the instance's current parameters.
-        if (
-          data.component === "tool" &&
-          body.parameters &&
-          !Array.isArray(body.parameters)
-        ) {
+        if (data.component === "tool" && body.parameters) {
           const current: any = await this.apiClient.get(
             `${base}/${data.componentId}`,
             { params },
           );
-          // Keep the fields the rebuild leaves out, e.g. a Flow argument's default.
-          const prior = new Map<string, any>(
-            (current?.parameters ?? []).map((p: any) => [p.key, p]),
-          );
-          body.parameters = builtinToolParameters(current, body.parameters).map(
-            (p) => ({ ...prior.get(p.key), ...p }),
-          );
+          if (!Array.isArray(body.parameters)) {
+            // Keep the fields the rebuild leaves out, e.g. a Flow argument's default.
+            const prior = new Map<string, any>(
+              (current?.parameters ?? []).map((p: any) => [p.key, p]),
+            );
+            body.parameters = builtinToolParameters(
+              current,
+              body.parameters,
+            ).map((p) => ({ ...prior.get(p.key), ...p }));
+          }
+          // Keep a valid name: the tool's Flow reads its arguments by it.
+          if (current?.source === "toolFlow")
+            body.parameters = flowToolParameters(body.parameters, true);
         }
         const updated: any = await this.apiClient.patch(
           `${base}/${data.componentId}`,
@@ -4249,6 +4327,33 @@ export class ToolHandlers {
           }
         : {},
     );
+  }
+
+  /** A Flow's Start node and its first node of closingType, by id. */
+  private async flowStartAndClosing(
+    flowId: string,
+    closingType: string,
+  ): Promise<{ startNodeId?: string; closingNodeId?: string }> {
+    const chart: any = await this.apiClient.get(`/v2.0/flows/${flowId}/chart`);
+    const nodes: any[] = chart?.nodes ?? [];
+    const idOf = (type: string) => nodes.find((n) => n?.type === type)?._id;
+    return { startNodeId: idOf("start"), closingNodeId: idOf(closingType) };
+  }
+
+  /** The id of a Flow Tool's Flow. The Flow list has no referenceId filter, so it is paged. */
+  private async toolFlowId(
+    projectId: string,
+    flowReferenceId: string,
+  ): Promise<string | undefined> {
+    for (let skip = 0; ; skip += 100) {
+      const res: any = await this.apiClient.get("/v2.0/flows", {
+        params: { projectId, kind: "tool", limit: 100, skip },
+      });
+      const items: any[] = res?.items ?? [];
+      const match = items.find((f) => f?.referenceId === flowReferenceId);
+      if (match) return match._id;
+      if (items.length < 100) return undefined;
+    }
   }
 
   /**
@@ -7340,19 +7445,36 @@ export class ToolHandlers {
           ? transformConfigForApi(entry.type, data.config)
           : undefined;
 
-        const createdNode: any = await this.apiClient.post(
-          `/v2.0/flows/${flowId}/chart/nodes`,
-          {
-            type: entry.type,
-            extension: entry.extension,
-            mode,
-            target: targetNodeId,
-            label: data.label,
-            ...(apiConfig && Object.keys(apiConfig).length > 0
-              ? { config: apiConfig }
-              : {}),
-          },
-        );
+        const nodeBody = {
+          type: entry.type,
+          extension: entry.extension,
+          mode,
+          target: targetNodeId,
+          label: data.label,
+          ...(apiConfig && Object.keys(apiConfig).length > 0
+            ? { config: apiConfig }
+            : {}),
+        };
+        const nodesUrl = `/v2.0/flows/${flowId}/chart/nodes`;
+        let createdNode: any;
+        try {
+          createdNode = await this.apiClient.post(nodesUrl, nodeBody);
+        } catch (error) {
+          // A Flow Tool's Flow takes the basic node types from its own set. The
+          // kind is read only after a refusal, so other Flows pay nothing.
+          const flowKind =
+            entry.extension === "@cognigy/basic-nodes"
+              ? await this.apiClient.get(`/v2.0/flows/${flowId}`).then(
+                  (f: any) => f?.kind,
+                  () => undefined,
+                )
+              : undefined;
+          if (flowKind !== "tool") throw error;
+          createdNode = await this.apiClient.post(nodesUrl, {
+            ...nodeBody,
+            extension: "@cognigy/basic-nodes-tool",
+          });
+        }
 
         const nodeId = createdNode._id || createdNode.id;
         const actualParentId = nodeParentId(createdNode);
@@ -7536,6 +7658,12 @@ export class ToolHandlers {
           } else {
             const transformed = transformConfigForApi(nodeType, data.config);
             patchPayload.config = deepMerge(existingConfig, transformed);
+            // A Flow Tool's result is one document too: merging would keep fields it dropped.
+            if (
+              nodeType.startsWith("resolveToolResult") &&
+              transformed.resultJson !== undefined
+            )
+              patchPayload.config.resultJson = transformed.resultJson;
             // A card is a whole document: merging would keep keys the new card
             // dropped (and raw-card keys on legacy unwrapped nodes), so replace it.
             const card = transformed.say?._cognigy?._default?._adaptiveCard;
@@ -10461,6 +10589,31 @@ function endpointProjectId(ep: any): string {
   return String(ep?.projectId ?? ep?.projectReference ?? ep?.project ?? "");
 }
 
+/**
+ * A Flow Tool's parameters with name = key, as the Cognigy UI saves them: the
+ * name is the property the LLM fills (service-agents' schema key, which models
+ * refuse with a space in it) and the key under input.toolArgs. keepValidNames
+ * leaves a name that already fits the schema key pattern alone.
+ */
+function flowToolParameters(parameters: any[], keepValidNames = false): any[] {
+  return parameters.map((p) =>
+    p?.key && !(keepValidNames && /^[a-zA-Z0-9_.-]{1,64}$/.test(p.name ?? ""))
+      ? { ...p, name: p.key }
+      : p,
+  );
+}
+
+/** What to do once a Flow Tool exists: build its Flow, then set what it returns. */
+function flowToolBuildAction(
+  flowId: string,
+  startNodeId?: string,
+  closingNodeId?: string,
+): string {
+  if (!startNodeId || !closingNodeId)
+    return `Find the Start and Tool Result nodes with manage_flow_nodes { operation: "list", flowId: "${flowId}" } and build the tool's logic between them.`;
+  return `Build the tool's logic now: manage_flow_nodes { operation: "create", flowId: "${flowId}", parentNodeId: "${startNodeId}", mode: "append" } for the first node, then each next node with parentNodeId set to the node before it, so Tool Result (${closingNodeId}) stays last. The tool's arguments are in input.toolArgs.<key>. Then set what the tool returns, the only thing the agent sees: manage_flow_nodes { operation: "update", flowId: "${flowId}", nodeId: "${closingNodeId}", config: { resultType: "json", resultJson: { "<field>": "{{context.<path>}}" } } } (or resultType "text" with resultText).`;
+}
+
 /** One manage_agent_components list item, without bodies like skill resources. */
 function summarizeComponent(component: string, r: any): any {
   const out: any = {
@@ -10474,6 +10627,7 @@ function summarizeComponent(component: string, r: any): any {
     out.type = r.type;
     if (r.builtinSlug) out.builtinSlug = r.builtinSlug;
     if (r.extension) out.extension = r.extension;
+    if (r.flowReferenceId) out.flowReferenceId = r.flowReferenceId;
   } else if (component === "skill") {
     out.source = r.source;
     if (r.builtinSlug) out.builtinSlug = r.builtinSlug;
