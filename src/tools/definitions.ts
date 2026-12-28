@@ -1840,7 +1840,8 @@ export const tools: ToolDefinition[] = [
     annotations: {
       title: "Manage Voice Gateway",
       readOnlyHint: false,
-      destructiveHint: false,
+      // With endpointId it overwrites an existing endpoint's settings.
+      destructiveHint: true,
       idempotentHint: false,
       openWorldHint: true,
     },
@@ -1949,9 +1950,10 @@ export const tools: ToolDefinition[] = [
     annotations: {
       title: "Manage Settings",
       readOnlyHint: false,
-      destructiveHint: false,
+      // Both operations overwrite an existing project's settings.
+      destructiveHint: true,
       idempotentHint: true,
-      openWorldHint: false,
+      openWorldHint: true,
     },
     inputSchema: {
       type: "object",
@@ -2014,7 +2016,9 @@ export const tools: ToolDefinition[] = [
     annotations: {
       title: "Audit Voice Agent",
       readOnlyHint: false,
-      destructiveHint: false,
+      // apply: true rewrites an existing agent's nodes and settings. The hint
+      // is per tool, not per call, so the dry-run default does not lower it.
+      destructiveHint: true,
       idempotentHint: true,
       openWorldHint: true,
     },

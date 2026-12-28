@@ -1978,7 +1978,7 @@
       "annotations": {
         "title": "Manage Voice Gateway",
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -2089,9 +2089,9 @@
       "annotations": {
         "title": "Manage Settings",
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
-        "openWorldHint": false
+        "openWorldHint": true
       },
       "inputSchema": {
         "type": "object",
@@ -2161,7 +2161,7 @@
       "annotations": {
         "title": "Audit Voice Agent",
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": true
       },

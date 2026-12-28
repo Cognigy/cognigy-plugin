@@ -15,10 +15,17 @@
     "Returns <fields>. <Irreversibility or precondition, if any>.",
   annotations: {
     title: "<Human Readable Title>",
-    readOnlyHint: false,        // true if tool only reads data
-    destructiveHint: false,     // true if tool deletes/removes data
+    // Clients use these to decide whether to ask the user before a call, so a
+    // wrong value can skip a confirmation. The hints are per tool, not per
+    // call: label the tool by its most far-reaching operation.
+    // src/__tests__/toolAnnotations.test.ts enforces them.
+    readOnlyHint: false,        // true only if NO operation changes state
+    destructiveHint: true,      // true if any operation updates, overwrites or
+                                // deletes existing data. false only for a tool
+                                // that purely adds (MCP spec).
     idempotentHint: false,      // true if repeated calls are safe
-    openWorldHint: true,        // true if tool creates new resources
+    openWorldHint: true,        // true for every tool here: it calls a tenant
+                                // over the network
   },
   inputSchema: {
     type: "object",
