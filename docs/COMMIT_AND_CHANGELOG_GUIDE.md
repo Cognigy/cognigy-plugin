@@ -27,7 +27,7 @@ release.yml runs semantic-release on the push to main:
   3. Bumps version in package.json
   4. Commits "chore(release): x.y.z [skip ci]" and the tag, pushing to main
      (as the "Cognigy bypass branch protection" App, which bypasses branch protection)
-  5. Publishes @cognigy/plugin-engine to npm via OIDC trusted publishing
+  5. Publishes @cognigy/plugin-engine to npm via OIDC trusted publishing from the `npm` environment (main only)
   6. Creates the GitHub release (notes only — no .mcpb asset)
 ```
 
