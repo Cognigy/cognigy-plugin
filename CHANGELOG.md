@@ -1,3 +1,9 @@
+## [1.29.1](https://github.com/Cognigy/cognigy-plugin/compare/v1.29.0...v1.29.1) (2026-12-30)
+
+### Bug Fixes
+
+* **ci:** publish to npm only from main (CGY-55212) ([#107](https://github.com/Cognigy/cognigy-plugin/issues/107)) ([69b055b](https://github.com/Cognigy/cognigy-plugin/commit/69b055b3303156d587d7e12d4c4e9f60d29beb31))
+
 ## [1.29.0](https://github.com/Cognigy/cognigy-plugin/compare/v1.28.0...v1.29.0) (2026-12-22)
 
 ### Features
