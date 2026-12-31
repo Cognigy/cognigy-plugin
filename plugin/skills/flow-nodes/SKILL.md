@@ -384,7 +384,7 @@ Run custom **TypeScript** (a single source string — not multiple files, not HT
 
 **Debugging:** `api.log("error" | "warn" | "info" | "debug", message)` writes to the project logs as `Flow Node - <message>`. Pass a string: an object is logged as `[object Object]`, so `JSON.stringify` it. An error thrown in the code stops the flow, and the turn still answers HTTP 200 with what it sent before. Read the turn with `list_resources { resourceType: "log", projectId, traceId }` (traceId from talk_to_agent); the error entry names the node by its label.
 
-Anything the platform supports is not gated: there is no required code shape, no `api.*` allowlist, and `Date.prototype.toLocaleString()` and friends work (the editor's red underline on `Date` is the browser's type checker, not a runtime error).
+Anything the platform supports is not gated: there is no required code shape, no `api.*` allowlist, and the editor's red underline on `Date` is the browser's type checker, not a runtime error. CognigyScript supports only ECMAScript, so don't use Node.js APIs or internationalization APIs, including locale formatting such as `toLocaleString("de-DE")`, even where they still work: see the cognigyscript-workarounds skill.
 
 **Config:**
 | Field | Type | Required | Description |

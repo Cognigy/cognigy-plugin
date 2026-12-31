@@ -1,0 +1,19 @@
+{
+  "name": "script-helpers",
+  "version": "1.0.0",
+  "description": "Locale formatting, encoding and hashing for flows that used these in CognigyScript.",
+  "main": "build/module.js",
+  "scripts": {
+    "transpile": "tsc -p .",
+    "zip": "tar cfz script-helpers.tar.gz build package.json package-lock.json README.md icon.png",
+    "build": "npm run transpile && npm run zip"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@cognigy/extension-tools": "0.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.5",
+    "typescript": "^5.9.2"
+  }
+}
