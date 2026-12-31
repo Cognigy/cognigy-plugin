@@ -434,6 +434,25 @@ describe("loadConfig", () => {
       }
     });
 
+    it("stays quiet about a key that is in the file on purpose", () => {
+      // The user agreed to it, or the update found no store to move it to.
+      delete process.env.COGNIGY_API_BASE_URL;
+      delete process.env.COGNIGY_API_KEY;
+      secretStoreFor.mockReturnValue(memorySecretStore());
+      readUserConfigFile.mockReturnValue({
+        COGNIGY_API_BASE_URL: URL,
+        COGNIGY_API_KEY: "file-key",
+        COGNIGY_API_KEY_STORAGE: "file",
+      });
+      const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        expect(loadConfig().apiKey).toBe("file-key");
+        expect(spy).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it("stays quiet about a key in the file where no store exists", () => {
       delete process.env.COGNIGY_API_BASE_URL;
       delete process.env.COGNIGY_API_KEY;

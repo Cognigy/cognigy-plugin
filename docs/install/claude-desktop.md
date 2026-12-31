@@ -11,7 +11,7 @@ Covers the **chat** side of the standalone Claude Desktop app. The Desktop **"Co
 
 ## Step 1 — Run the installer
 
-[Run the installer](../../README.md#installation) and pick **Claude Desktop chat**. It merges a `Cognigy` connector into `claude_desktop_config.json` (backing up any existing file to `.bak` first) pointing at an auto-updating, offline-safe launcher. Restart Claude Desktop — **the tools work now**.
+[Run the installer](../../README.md#installation) and pick **Claude Desktop chat**. It merges a `Cognigy` connector into `claude_desktop_config.json` (backing up any existing file to `.bak` first, without the API key) pointing at an auto-updating, offline-safe launcher. Restart Claude Desktop — **the tools work now**.
 
 The API key does not go into that file. It goes into your operating system's credential store, and the connector carries a reference to it (`COGNIGY_API_KEY_REF`). See [Configuration](../../README.md#configuration) for where that is per operating system, and for what happens on a machine without a credential store.
 

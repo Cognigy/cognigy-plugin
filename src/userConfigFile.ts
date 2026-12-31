@@ -13,7 +13,14 @@
  * (credentials.ts). `COGNIGY_API_KEY` itself appears only in files written
  * before that, or where no store works and the user agreed to it.
  */
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "fs";
 import { homedir } from "os";
 import { join } from "path";
 
@@ -60,8 +67,19 @@ export function writeUserConfigFile(
   // re-tighten it in case a pre-existing dir had broader permissions.
   chmodSync(dir, 0o700);
   const file = join(dir, "config.json");
-  writeFileSync(file, `${JSON.stringify(values, null, 2)}\n`, { mode: 0o600 });
-  // writeFileSync's mode is likewise ignored when the file already exists.
-  chmodSync(file, 0o600);
+  // Written whole, then renamed: the URL and the key's reference change
+  // together or not at all, and a reader never sees half a file.
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    writeFileSync(temp, `${JSON.stringify(values, null, 2)}\n`, {
+      mode: 0o600,
+    });
+    // writeFileSync's mode is ignored when the file already exists.
+    chmodSync(temp, 0o600);
+    renameSync(temp, file);
+  } catch (error) {
+    rmSync(temp, { force: true, recursive: true });
+    throw error;
+  }
   return file;
 }

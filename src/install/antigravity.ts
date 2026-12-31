@@ -49,7 +49,6 @@ import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { saveCredentials, type SaveOptions } from "../credentials.js";
 import type { UserConfigFile } from "../userConfigFile.js";
-import { runNpm } from "./npmRunner.js";
 // The launcher is shared with Claude Desktop — it is a generic "auto-update the
 // engine, then hand off" shim, not a Desktop-specific one. Antigravity needs the
 // same treatment: it is a GUI app with a minimal PATH that cannot resolve `npx`.
@@ -58,9 +57,10 @@ import {
   USER_HOME_DIR,
   writeDesktopLauncher,
 } from "./desktopLauncher.js";
+import { ENGINE_PREFIX, installLauncherEngine } from "./launcherEngine.js";
 
 const PKG = "@cognigy/plugin-engine";
-export const ENGINE_PREFIX = join(USER_HOME_DIR, "engine");
+export { ENGINE_PREFIX };
 
 /** Plugin directory name — also the name `agy plugin uninstall` takes. */
 export const PLUGIN_NAME = "cognigy-plugin";
@@ -482,7 +482,6 @@ export function removeLegacyGlobalServer(
 export interface AntigravityInstallResult {
   pluginDir: string;
   launcherPath: string;
-  credsFile: string;
   /** Where the API key and URL are now, for the installer's output. */
   credentials: string;
   skills: string[];
@@ -502,29 +501,12 @@ export function installAntigravity(
   save: SaveOptions = {},
 ): AntigravityInstallResult {
   // 1. Engine into the per-user prefix (avoids global install perms).
-  mkdirSync(ENGINE_PREFIX, { recursive: true, mode: 0o700 });
-  const res = runNpm([
-    "install",
-    `${PKG}@latest`,
-    "--prefix",
-    ENGINE_PREFIX,
-    "--no-fund",
-    "--no-audit",
-    "--loglevel=error",
-  ]);
-  if (res.status !== 0 || res.error) {
-    const reason = res.error ? res.error.message : `exit ${res.status}`;
-    throw new Error(
-      `Failed to install ${PKG} into ${ENGINE_PREFIX} (${reason}). ` +
-        `Check network/registry access and retry.`,
-    );
-  }
+  installLauncherEngine();
 
   // 2. Launcher + credentials. Antigravity has no credential prompt of its own,
   //    and we keep the key out of any shared config (see module docs).
   const launcherPath = writeDesktopLauncher();
   const saved = saveCredentials(creds, save);
-  const credsFile = saved.file;
 
   // 3. Build the plugin, then register it (throws before touching anything if
   //    this engine build carries no assets).
@@ -537,7 +519,6 @@ export function installAntigravity(
   return {
     pluginDir: registered.pluginDir,
     launcherPath,
-    credsFile,
     credentials: saved.summary,
     skills: staged.skills,
     agents: staged.agents,

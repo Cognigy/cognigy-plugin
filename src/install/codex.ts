@@ -163,9 +163,10 @@ export type CodexMethod = "cli" | "fallback";
 
 export interface CodexResult {
   method: CodexMethod;
-  /** Always written — the plugin's server has no env, so this is its only source. */
-  configFile: string;
-  /** Where the API key and URL are now, for the installer's output. */
+  /**
+   * Where the API key and URL are now, for the installer's output. Always
+   * saved: the plugin's server has no env, so this is its only source.
+   */
   credentials: string;
   /** CLI path: whether the plugin itself got installed. */
   installedPlugin?: boolean;
@@ -184,15 +185,12 @@ export function installCodex(
   creds: UserConfigFile,
   save: SaveOptions = {},
 ): CodexResult {
-  const saved = saveCredentials(creds, save);
-  const configFile = saved.file;
-  const credentials = saved.summary;
+  const credentials = saveCredentials(creds, save).summary;
   const codexPath = detectCodexPath();
 
   if (!codexPath) {
     return {
       method: "fallback",
-      configFile,
       credentials,
       guiSteps: codexGuiSteps(),
     };
@@ -235,7 +233,7 @@ export function installCodex(
     );
   }
 
-  return { method: "cli", configFile, credentials, installedPlugin };
+  return { method: "cli", credentials, installedPlugin };
 }
 
 export interface CodexUninstallResult {

@@ -39,6 +39,7 @@ import {
   openEnvironmentsMenu,
   parseClientSelection,
   parseFlags,
+  scriptedApiBaseUrl,
   parseSubcommand,
   type OfferEnvironmentsIo,
 } from "../setup.js";
@@ -414,6 +415,24 @@ describe("parseFlags", () => {
     expect(
       parseFlags(["--client", "codex", "--allow-plaintext"]).allowPlaintext,
     ).toBe(true);
+  });
+
+  it("takes the URL of a scripted run from the flag, then the environment", () => {
+    const env = "https://api.customer.example";
+    expect(scriptedApiBaseUrl("https://flag.example", env, true)).toBe(
+      "https://flag.example",
+    );
+    expect(scriptedApiBaseUrl(undefined, env, true)).toBe(env);
+    expect(scriptedApiBaseUrl(undefined, env, false)).toBe(env);
+  });
+
+  it("never pairs a key from the environment with the default URL", () => {
+    // COGNIGY_API_KEY exported for a customer tenant, no URL anywhere: saving
+    // it for the trial host would replace a working pair with a wrong one.
+    expect(scriptedApiBaseUrl(undefined, undefined, true)).toBeNull();
+    expect(scriptedApiBaseUrl(undefined, undefined, false)).toBe(
+      "https://api-trial.cognigy.ai",
+    );
   });
 
   it("records unknown --client values instead of silently dropping them", () => {

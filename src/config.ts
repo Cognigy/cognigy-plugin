@@ -4,7 +4,12 @@
 import { readFileSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
-import { API_KEY_REF_FIELD, resolveKeyRef } from "./credentials.js";
+import {
+  API_KEY_REF_FIELD,
+  API_KEY_STORAGE_FIELD,
+  resolveKeyRef,
+  STORAGE_IN_FILE,
+} from "./credentials.js";
 import type { EnvironmentEntry } from "./environmentsFile.js";
 import { secretStoreFor } from "./secretStore.js";
 import {
@@ -231,7 +236,13 @@ function apiKeyFromFile(fileConfig: UserConfigFile): string | undefined {
       if (!plain) throw error;
     }
   }
-  if (plain && secretStoreFor()) {
+  // Not where the key is in the file on purpose: the user agreed to that, or
+  // the installer found no working store, so `update` could not move it.
+  if (
+    plain &&
+    fileConfig[API_KEY_STORAGE_FIELD] !== STORAGE_IN_FILE &&
+    secretStoreFor()
+  ) {
     console.error(
       `[config] The API key in ${USER_CONFIG_FILE} is not encrypted. ` +
         `To move it to your operating system's credential store, run: ${SETUP_COMMAND} update`,

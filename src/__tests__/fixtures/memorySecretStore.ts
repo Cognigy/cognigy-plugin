@@ -28,6 +28,7 @@ export function memorySecretStore(
       entries.set(account, secret);
     },
     delete(account: string) {
+      fail();
       return entries.delete(account);
     },
   };

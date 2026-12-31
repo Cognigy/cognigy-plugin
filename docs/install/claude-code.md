@@ -48,7 +48,7 @@ A normal restart often isn't enough — the old process lingers and the plugin w
 npx -y -p @cognigy/plugin-engine@latest cognigy-setup uninstall --client claude-code
 ```
 
-Without `--client` it removes the plugin from every client. Add `--purge` to also delete `~/.cognigy-plugin` — that file holds the credentials **all** clients fall back to, so purging while others stay installed breaks them. By hand: `/plugin uninstall cognigy@cognigy-plugin` then `/plugin marketplace remove cognigy-plugin`.
+Without `--client` it removes the plugin from every client. Add `--purge` to also delete `~/.cognigy-plugin` and the API keys the installer saved in your operating system's credential store — those are the credentials **all** clients fall back to, so purging while others stay installed breaks them. By hand: `/plugin uninstall cognigy@cognigy-plugin` then `/plugin marketplace remove cognigy-plugin`.
 
 ## Troubleshooting
 

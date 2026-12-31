@@ -38,7 +38,7 @@ Remove the plugin in Cursor. Nothing is written outside Cursor's own configurati
 npx -y -p @cognigy/plugin-engine@latest cognigy-setup uninstall --client other-hosts --purge
 ```
 
-`--purge` deletes `~/.cognigy-plugin`, which every client shares — don't pass it while another client is still installed.
+`--purge` deletes `~/.cognigy-plugin` and the API keys the installer saved in your operating system's credential store. Every client shares them — don't pass it while another client is still installed.
 
 ## Troubleshooting
 

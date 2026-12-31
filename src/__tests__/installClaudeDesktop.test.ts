@@ -1,5 +1,6 @@
 import { describe, it, expect, afterAll, jest } from "@jest/globals";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -29,14 +30,17 @@ jest.unstable_mockModule("../install/desktopLauncher.js", () => ({
 }));
 
 const {
+  describeDesktopCredentials,
   desktopConfigHasPlainKey,
   installClaudeDesktop,
   moveDesktopConfigKey,
+  scrubDesktopBackup,
   uninstallClaudeDesktop,
   ENGINE_PREFIX,
   purgeUserHome,
 } = await import("../install/claudeDesktop.js");
-const { NoCredentialStoreError } = await import("../credentials.js");
+const { KeyNotSavedError, NoCredentialStoreError } =
+  await import("../credentials.js");
 const { memorySecretStore } = await import("./fixtures/memorySecretStore.js");
 
 const tmpDirs: string[] = [FAKE_HOME];
@@ -139,6 +143,117 @@ describe("installClaudeDesktop", () => {
     expect(backup.mcpServers.other).toEqual({ command: "x" });
   });
 
+  it("never writes the key into the file when the store fails", () => {
+    // Consent to a file is for a machine without a store, not for a store
+    // that is locked or refused the value.
+    const configPath = freshConfigPath();
+    expect(() =>
+      installClaudeDesktop(CREDS, configPath, {
+        store: memorySecretStore({ failWith: "the keychain is locked" }),
+        allowPlaintext: true,
+      }),
+    ).toThrow(KeyNotSavedError);
+    expect(existsSync(configPath)).toBe(false);
+  });
+
+  it("switches URL and key together on a re-install for another tenant", () => {
+    const configPath = freshConfigPath();
+    const store = memorySecretStore();
+    installClaudeDesktop(CREDS, configPath, { store });
+    installClaudeDesktop(
+      {
+        COGNIGY_API_BASE_URL: "https://api.customer.example",
+        COGNIGY_API_KEY: "customer-key",
+      },
+      configPath,
+      { store },
+    );
+
+    const cfg = JSON.parse(readFileSync(configPath, "utf8"));
+    expect(cfg.mcpServers.Cognigy.env).toEqual({
+      COGNIGY_API_BASE_URL: "https://api.customer.example",
+      COGNIGY_API_KEY_REF: "keychain:claude-desktop-2",
+    });
+    expect([...store.entries]).toEqual([["claude-desktop-2", "customer-key"]]);
+  });
+
+  // Root writes to a read-only file anyway.
+  (process.getuid?.() === 0 ? it.skip : it)(
+    "keeps the old URL with the old key when the config cannot be written",
+    () => {
+      const configPath = freshConfigPath();
+      const store = memorySecretStore();
+      installClaudeDesktop(CREDS, configPath, { store });
+      const before = readFileSync(configPath, "utf8");
+
+      chmodSync(configPath, 0o400);
+      try {
+        expect(() =>
+          installClaudeDesktop(
+            {
+              COGNIGY_API_BASE_URL: "https://api.customer.example",
+              COGNIGY_API_KEY: "customer-key",
+            },
+            configPath,
+            { store },
+          ),
+        ).toThrow();
+      } finally {
+        chmodSync(configPath, 0o600);
+      }
+
+      // Desktop still starts the engine with the old URL and the old key.
+      expect(readFileSync(configPath, "utf8")).toBe(before);
+      expect([...store.entries]).toEqual([["claude-desktop", "secret-key"]]);
+    },
+  );
+
+  it("keeps the API key out of the backup it makes", () => {
+    // A config from an installer before the credential store, never backed up:
+    // the first re-install would copy the key into the .bak.
+    const configPath = freshConfigPath();
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        preferences: { theme: "dark" },
+        mcpServers: {
+          other: { command: "x", env: { COGNIGY_API_KEY: "not-ours" } },
+          Cognigy: { command: "/abs/node", args: [], env: { ...CREDS } },
+        },
+      }),
+    );
+
+    const result = installClaudeDesktop(CREDS, configPath, {
+      store: memorySecretStore(),
+    });
+
+    const backupText = readFileSync(result.backupPath as string, "utf8");
+    expect(backupText).not.toContain("secret-key");
+    const backup = JSON.parse(backupText);
+    expect(backup.preferences).toEqual({ theme: "dark" });
+    expect(backup.mcpServers.other.env.COGNIGY_API_KEY).toBe("not-ours");
+    expect(backup.mcpServers.Cognigy.env).toEqual({
+      COGNIGY_API_BASE_URL: "https://api-trial.cognigy.ai",
+    });
+    expect(statSync(result.backupPath as string).mode & 0o777).toBe(0o600);
+    expect(readFileSync(configPath, "utf8")).not.toContain("secret-key");
+  });
+
+  it("removes the API key from a backup an earlier installer made", () => {
+    const configPath = freshConfigPath();
+    const legacy = JSON.stringify({
+      mcpServers: { Cognigy: { command: "/abs/node", env: { ...CREDS } } },
+    });
+    writeFileSync(configPath, legacy);
+    writeFileSync(`${configPath}.bak`, legacy);
+
+    installClaudeDesktop(CREDS, configPath, { store: memorySecretStore() });
+
+    expect(readFileSync(`${configPath}.bak`, "utf8")).not.toContain(
+      "secret-key",
+    );
+  });
+
   it("throws when the engine install fails", () => {
     runNpm.mockReturnValueOnce({ status: 1, error: undefined });
     expect(() =>
@@ -226,6 +341,61 @@ describe("moveDesktopConfigKey", () => {
   });
 });
 
+describe("scrubDesktopBackup", () => {
+  it("removes our key from the backup and keeps the rest", () => {
+    const configPath = freshConfigPath();
+    writeFileSync(
+      `${configPath}.bak`,
+      JSON.stringify({
+        mcpServers: {
+          other: { command: "x" },
+          Cognigy: { command: "/abs/node", env: { ...CREDS } },
+        },
+      }),
+    );
+
+    expect(scrubDesktopBackup(configPath)).toBe(true);
+    const backup = JSON.parse(readFileSync(`${configPath}.bak`, "utf8"));
+    expect(backup.mcpServers.other).toEqual({ command: "x" });
+    expect(backup.mcpServers.Cognigy.env).toEqual({
+      COGNIGY_API_BASE_URL: "https://api-trial.cognigy.ai",
+    });
+    // Nothing left to remove.
+    expect(scrubDesktopBackup(configPath)).toBe(false);
+  });
+
+  it("leaves a backup without our key, or without a backup, alone", () => {
+    const configPath = freshConfigPath();
+    expect(scrubDesktopBackup(configPath)).toBe(false);
+    const original = '{ "mcpServers": { "other": { "command": "x" } } }';
+    writeFileSync(`${configPath}.bak`, original);
+    expect(scrubDesktopBackup(configPath)).toBe(false);
+    writeFileSync(`${configPath}.bak`, "{ not json");
+    expect(scrubDesktopBackup(configPath)).toBe(false);
+    expect(readFileSync(`${configPath}.bak`, "utf8")).toBe("{ not json");
+  });
+});
+
+describe("describeDesktopCredentials", () => {
+  it("says where the connector's key is, without reading it", () => {
+    const configPath = freshConfigPath();
+    expect(describeDesktopCredentials(configPath)).toBeNull();
+
+    installClaudeDesktop(CREDS, configPath, { store: memorySecretStore() });
+    expect(describeDesktopCredentials(configPath)).toBe(
+      "API key in the macOS Keychain",
+    );
+
+    installClaudeDesktop(CREDS, configPath, {
+      store: null,
+      allowPlaintext: true,
+    });
+    expect(describeDesktopCredentials(configPath)).toBe(
+      `API key unencrypted in ${configPath}`,
+    );
+  });
+});
+
 describe("uninstallClaudeDesktop", () => {
   it("removes the connector's key from the store with the connector", () => {
     const configPath = freshConfigPath();
@@ -235,7 +405,18 @@ describe("uninstallClaudeDesktop", () => {
 
     const result = uninstallClaudeDesktop(configPath, false, { store });
     expect(result.removedEntry).toBe(true);
+    expect(result.storedKey).toBe("removed");
     expect(store.entries.has("claude-desktop")).toBe(false);
+  });
+
+  it("reports a key the store did not let go of", () => {
+    const configPath = freshConfigPath();
+    installClaudeDesktop(CREDS, configPath, { store: memorySecretStore() });
+    const result = uninstallClaudeDesktop(configPath, false, {
+      store: memorySecretStore({ failWith: "the keychain is locked" }),
+    });
+    expect(result.removedEntry).toBe(true);
+    expect(result.storedKey).toBe("failed");
   });
 
   it("leaves the store alone when there was no connector", () => {
@@ -243,7 +424,8 @@ describe("uninstallClaudeDesktop", () => {
     writeFileSync(configPath, JSON.stringify({ mcpServers: {} }));
     const store = memorySecretStore();
     store.entries.set("claude-desktop", "k");
-    uninstallClaudeDesktop(configPath, false, { store });
+    const result = uninstallClaudeDesktop(configPath, false, { store });
+    expect(result.storedKey).toBe("absent");
     expect(store.entries.has("claude-desktop")).toBe(true);
   });
 });

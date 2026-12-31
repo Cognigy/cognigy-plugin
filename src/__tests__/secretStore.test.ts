@@ -1,7 +1,10 @@
 import { describe, it, expect, afterEach } from "@jest/globals";
 import {
+  chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -127,6 +130,17 @@ describe("macOS keychain store", () => {
     expect(store.delete("default")).toBe(false);
   });
 
+  it("says so when an entry could not be deleted", () => {
+    // A locked keychain: the entry may still be there.
+    const { run } = recorder(() => ({
+      status: 51,
+      stdout: "",
+      stderr: "User interaction is not allowed.",
+    }));
+    const store = secretStoreFor({ platform: "darwin", run })!;
+    expect(() => store.delete("default")).toThrow(SecretStoreError);
+  });
+
   it("fails when the keychain does not hand the value back", () => {
     // A write that "succeeds" into a keychain we then cannot read.
     const { run } = recorder(({ args }) =>
@@ -220,6 +234,51 @@ describe("Windows DPAPI store", () => {
     expect(existsSync(join(dir, DPAPI_FILE_NAME))).toBe(false);
   });
 
+  // A file that is there but cannot be opened, as when a virus scanner holds
+  // it. Windows ignores the mode and root ignores it too, so those skip.
+  const canDenyRead = process.platform !== "win32" && process.getuid?.() !== 0;
+  (canDenyRead ? it : it.skip)(
+    "keeps the saved keys when its file cannot be read for a moment",
+    () => {
+      const dir = freshDir();
+      const { run } = fakePowerShell();
+      const store = secretStoreFor({ platform: "win32", run, env, dir })!;
+      store.set("default", "one");
+      store.set("claude-desktop", "two");
+      const file = join(dir, DPAPI_FILE_NAME);
+      const saved = readFileSync(file, "utf8");
+
+      chmodSync(file, 0o000);
+      try {
+        expect(() => store.get("default")).toThrow(/could not read/);
+        // The installer's check must not write a file with only its own
+        // entry, then delete that file with the real keys in it.
+        const probe = probeSecretStore(store);
+        expect(probe.ok).toBe(false);
+        expect(probe.ok === false && probe.reason).toMatch(/could not read/);
+        expect(() => store.set("other", "three")).toThrow(/could not read/);
+        expect(() => store.delete("default")).toThrow(/could not read/);
+      } finally {
+        chmodSync(file, 0o600);
+      }
+
+      expect(readFileSync(file, "utf8")).toBe(saved);
+      expect(store.get("default")).toBe("one");
+      expect(store.get("claude-desktop")).toBe("two");
+    },
+  );
+
+  it("leaves no temporary file behind when the write fails", () => {
+    const dir = freshDir();
+    const { run } = fakePowerShell();
+    const store = secretStoreFor({ platform: "win32", run, env, dir })!;
+    // The file is written under this name first: a directory there fails it.
+    mkdirSync(join(dir, `${DPAPI_FILE_NAME}.${process.pid}.tmp`));
+
+    expect(() => store.set("default", SECRET)).toThrow(/could not write/);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
   it("returns null when there is no file", () => {
     const { run, calls } = fakePowerShell();
     const store = secretStoreFor({
@@ -310,6 +369,16 @@ describe("Linux Secret Service store", () => {
     store.set("default", SECRET);
     expect(store.delete("default")).toBe(true);
     expect(store.get("default")).toBeNull();
+  });
+
+  it("says so when an entry could not be deleted", () => {
+    const { run } = recorder(({ args }) =>
+      args[0] === "lookup"
+        ? ok(SECRET)
+        : { status: 1, stdout: "", stderr: "secret-tool: keyring is locked" },
+    );
+    const store = secretStoreFor({ platform: "linux", run })!;
+    expect(() => store.delete("default")).toThrow(/keyring is locked/);
   });
 
   it("reports a missing secret-tool", () => {
@@ -412,6 +481,22 @@ describe("probeSecretStore", () => {
     expect(result.ok === false && result.reason).toMatch(/D-Bus/);
     expect(calls.length).toBeGreaterThan(0);
   });
+
+  it("passes a store that works but cannot remove the throwaway entry", () => {
+    const items = new Map<string, string>();
+    const { run } = recorder(({ args, input }) => {
+      const account = args[args.length - 1];
+      if (args[0] === "store") {
+        items.set(account, input ?? "");
+        return ok();
+      }
+      if (args[0] === "lookup") return ok(items.get(account));
+      return { status: 1, stdout: "", stderr: "secret-tool: cannot clear" };
+    });
+    expect(
+      probeSecretStore(secretStoreFor({ platform: "linux", run })),
+    ).toMatchObject({ ok: true });
+  });
 });
 
 // The real store of the machine the tests run on. Opt-in, so `npm test` never
@@ -434,7 +519,11 @@ const real = process.env.COGNIGY_TEST_REAL_SECRET_STORE === "1";
       expect(store.get(account)).toBeNull();
       expect(store.delete(account)).toBe(false);
     } finally {
-      store.delete(account);
+      try {
+        store.delete(account);
+      } catch {
+        // The assertion that failed above is the one to report.
+      }
     }
   });
 

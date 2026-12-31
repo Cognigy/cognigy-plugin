@@ -30,21 +30,23 @@ import {
   DESKTOP_ENTRY,
   parseKeyRef,
   reasonOf,
-  storeApiKey,
+  stageApiKey,
+  type KeyRemoval,
   type MoveResult,
   type SaveOptions,
+  type StagedKey,
 } from "../credentials.js";
 import { SECRET_STORE_LABELS } from "../secretStore.js";
 import type { UserConfigFile } from "../userConfigFile.js";
-import { runNpm } from "./npmRunner.js";
 import {
   DESKTOP_LAUNCHER_FILE,
   USER_HOME_DIR,
   writeDesktopLauncher,
 } from "./desktopLauncher.js";
+import { ENGINE_PREFIX, installLauncherEngine } from "./launcherEngine.js";
 
 const PKG = "@cognigy/plugin-engine";
-export const ENGINE_PREFIX = join(USER_HOME_DIR, "engine");
+export { ENGINE_PREFIX };
 /** mcpServers key for our entry. Capitalized so Desktop shows "Cognigy". */
 export const SERVER_KEY = "Cognigy";
 
@@ -144,6 +146,73 @@ export interface DesktopInstallResult {
   keyLocation: string;
 }
 
+/** Our entry's `env` in a Desktop config text, or null when there is none. */
+function cognigyEnv(text: string | null): {
+  root: Record<string, unknown>;
+  env: Record<string, unknown>;
+} | null {
+  if (!text) return null;
+  try {
+    const root = JSON.parse(text) as {
+      mcpServers?: Record<string, { env?: Record<string, unknown> }>;
+    };
+    const env = root?.mcpServers?.[SERVER_KEY]?.env;
+    if (!env || typeof env !== "object") return null;
+    return { root: root as Record<string, unknown>, env };
+  } catch {
+    return null;
+  }
+}
+
+function readText(path: string): string | null {
+  try {
+    return readFileSync(path, "utf-8");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Write a Desktop config, owner-only. In place and not through a rename: the
+ * file is the user's and may be a symlink into their dotfiles.
+ */
+function writeDesktopConfig(configPath: string, text: string): void {
+  writeFileSync(configPath, text, { mode: 0o600 });
+  // Owner-only either way: without a credential store the key is in here.
+  chmodSync(configPath, 0o600);
+}
+
+/**
+ * `text` without the API key in our entry, or null when it holds none. For
+ * the backup: it keeps the user's own settings, never our key.
+ */
+function withoutPlainKey(text: string | null): string | null {
+  const found = cognigyEnv(text);
+  if (!found || typeof found.env.COGNIGY_API_KEY !== "string") return null;
+  delete found.env.COGNIGY_API_KEY;
+  return `${JSON.stringify(found.root, null, 2)}\n`;
+}
+
+/**
+ * Remove our API key from `claude_desktop_config.json.bak`. An installer from
+ * before the credential store could copy a config that already held the key
+ * into that backup, where it would outlive the move into the store. True when
+ * a key was removed. Never throws.
+ */
+export function scrubDesktopBackup(
+  configPath: string = resolveDesktopConfigPath(),
+): boolean {
+  const backupPath = `${configPath}.bak`;
+  try {
+    const scrubbed = withoutPlainKey(readText(backupPath));
+    if (scrubbed === null) return false;
+    writeDesktopConfig(backupPath, scrubbed);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Full Desktop install: install the engine into the per-user prefix, write the
  * launcher, then merge the server entry into claude_desktop_config.json
@@ -157,86 +226,94 @@ export function installClaudeDesktop(
   save: SaveOptions = {},
 ): DesktopInstallResult {
   // 1. Install the engine into the per-user prefix (avoids global perms).
-  mkdirSync(ENGINE_PREFIX, { recursive: true, mode: 0o700 });
-  const res = runNpm([
-    "install",
-    `${PKG}@latest`,
-    "--prefix",
-    ENGINE_PREFIX,
-    "--no-fund",
-    "--no-audit",
-    "--loglevel=error",
-  ]);
-  if (res.status !== 0 || res.error) {
-    const reason = res.error ? res.error.message : `exit ${res.status}`;
-    throw new Error(
-      `Failed to install ${PKG} into ${ENGINE_PREFIX} (${reason}). ` +
-        `Check network/registry access and retry.`,
-    );
-  }
+  installLauncherEngine();
 
   // 2. Write the auto-updating launcher.
   const launcherPath = writeDesktopLauncher();
 
-  // 3. The key into the credential store. Null: no store, user agreed to a file.
-  const keyRef = storeApiKey(DESKTOP_ENTRY, creds.COGNIGY_API_KEY ?? "", save);
+  // 3. Read the existing config, before anything changes.
+  mkdirSync(dirname(configPath), { recursive: true });
+  const existingText = existsSync(configPath)
+    ? readFileSync(configPath, "utf-8")
+    : null;
+  const currentRef = cognigyEnv(existingText)?.env[API_KEY_REF_FIELD];
 
-  // 4. Merge the server entry into the Desktop config (backup existing first).
-  const dir = dirname(configPath);
-  mkdirSync(dir, { recursive: true });
-  let backupPath: string | undefined;
-  let existingText: string | null = null;
-  if (existsSync(configPath)) {
-    existingText = readFileSync(configPath, "utf-8");
-    backupPath = `${configPath}.bak`;
-    // Keep the first backup pristine: a re-run's config already contains our
-    // merged entry, so overwriting .bak would discard the user's original.
-    if (!existsSync(backupPath)) copyFileSync(configPath, backupPath);
-  }
-  const merged = mergeDesktopConfig(
-    existingText,
-    buildDesktopServerEntry(creds, process.execPath, launcherPath, keyRef),
+  // 4. The key into the credential store, next to the one in use. Null: no
+  //    store, and the user agreed to a file.
+  const staged = stageApiKey(
+    DESKTOP_ENTRY,
+    creds.COGNIGY_API_KEY ?? "",
+    typeof currentRef === "string" ? currentRef : undefined,
+    save,
   );
-  writeFileSync(configPath, merged, { mode: 0o600 });
-  // Owner-only either way: without a credential store the key is in here.
-  chmodSync(configPath, 0o600);
 
-  const parsedRef = keyRef ? parseKeyRef(keyRef) : null;
+  // 5. Back up the existing config, then merge our server entry into it. Only
+  //    after that write is the key the old entry used removed.
+  let backupPath: string | undefined;
+  try {
+    if (existingText !== null) {
+      backupPath = `${configPath}.bak`;
+      // Keep the first backup pristine: a re-run's config already contains our
+      // merged entry, so overwriting .bak would discard the user's original.
+      if (!existsSync(backupPath)) {
+        const scrubbed = withoutPlainKey(existingText);
+        if (scrubbed === null) copyFileSync(configPath, backupPath);
+        else writeDesktopConfig(backupPath, scrubbed);
+      } else {
+        scrubDesktopBackup(configPath);
+      }
+    }
+    writeDesktopConfig(
+      configPath,
+      mergeDesktopConfig(
+        existingText,
+        buildDesktopServerEntry(
+          creds,
+          process.execPath,
+          launcherPath,
+          staged?.ref ?? null,
+        ),
+      ),
+    );
+  } catch (error) {
+    staged?.discard();
+    throw error;
+  }
+  staged?.commit();
+
   return {
     configPath,
     backupPath,
     launcherPath,
     enginePrefix: ENGINE_PREFIX,
-    keyLocation: parsedRef
-      ? `API key in the ${SECRET_STORE_LABELS[parsedRef.kind]}`
+    keyLocation: staged
+      ? `API key in the ${SECRET_STORE_LABELS[staged.kind]}`
       : `API key in ${configPath}, unencrypted`,
   };
-}
-
-/** Our entry's env, when it still holds the key itself. */
-function readPlainDesktopKey(configPath: string): {
-  root: unknown;
-  env: Record<string, unknown>;
-  apiKey: string;
-} | null {
-  try {
-    const root = JSON.parse(readFileSync(configPath, "utf-8")) as {
-      mcpServers?: Record<string, { env?: Record<string, unknown> }>;
-    };
-    const env = root?.mcpServers?.[SERVER_KEY]?.env;
-    const apiKey = env?.COGNIGY_API_KEY;
-    if (!env || typeof apiKey !== "string" || !apiKey) return null;
-    return { root, env, apiKey };
-  } catch {
-    return null;
-  }
 }
 
 /** Whether our entry in claude_desktop_config.json still holds the key itself. */
 export function desktopConfigHasPlainKey(
   configPath: string = resolveDesktopConfigPath(),
 ): boolean {
-  return readPlainDesktopKey(configPath) !== null;
+  const apiKey = cognigyEnv(readText(configPath))?.env.COGNIGY_API_KEY;
+  return typeof apiKey === "string" && apiKey !== "";
+}
+
+/**
+ * Where Claude Desktop's API key is, in a few words, for `cognigy-setup
+ * status`. Null without our entry or without a key in it. Reads no secret.
+ */
+export function describeDesktopCredentials(
+  configPath: string = resolveDesktopConfigPath(),
+): string | null {
+  const env = cognigyEnv(readText(configPath))?.env;
+  if (!env) return null;
+  const ref = env[API_KEY_REF_FIELD];
+  const parsed = typeof ref === "string" ? parseKeyRef(ref) : null;
+  if (parsed) return `API key in the ${SECRET_STORE_LABELS[parsed.kind]}`;
+  if (env.COGNIGY_API_KEY) return `API key unencrypted in ${configPath}`;
+  return null;
 }
 
 /**
@@ -248,48 +325,35 @@ export function moveDesktopConfigKey(
   configPath: string = resolveDesktopConfigPath(),
   options: Pick<SaveOptions, "store"> = {},
 ): MoveResult | null {
-  const found = readPlainDesktopKey(configPath);
-  if (!found) return null;
-  const { root, env, apiKey } = found;
+  const found = cognigyEnv(readText(configPath));
+  const apiKey = found?.env.COGNIGY_API_KEY;
+  if (!found || typeof apiKey !== "string" || !apiKey) return null;
+  const { root, env } = found;
   try {
-    const ref = storeApiKey(DESKTOP_ENTRY, apiKey, {
-      store: options.store,
-    }) as string;
-    delete env.COGNIGY_API_KEY;
-    env[API_KEY_REF_FIELD] = ref;
-    writeFileSync(configPath, `${JSON.stringify(root, null, 2)}\n`, {
-      mode: 0o600,
-    });
-    chmodSync(configPath, 0o600);
-    const kind = (
-      parseKeyRef(ref) as { kind: keyof typeof SECRET_STORE_LABELS }
-    ).kind;
-    return { file: configPath, moved: true, detail: SECRET_STORE_LABELS[kind] };
+    const currentRef = env[API_KEY_REF_FIELD];
+    const staged = stageApiKey(
+      DESKTOP_ENTRY,
+      apiKey,
+      typeof currentRef === "string" ? currentRef : undefined,
+      { store: options.store },
+    ) as StagedKey;
+    try {
+      delete env.COGNIGY_API_KEY;
+      env[API_KEY_REF_FIELD] = staged.ref;
+      writeDesktopConfig(configPath, `${JSON.stringify(root, null, 2)}\n`);
+    } catch (error) {
+      staged.discard();
+      throw error;
+    }
+    staged.commit();
+    return {
+      file: configPath,
+      moved: true,
+      detail: SECRET_STORE_LABELS[staged.kind],
+    };
   } catch (error) {
     return { file: configPath, moved: false, detail: reasonOf(error) };
   }
-}
-
-/**
- * Bring the launcher's engine to the latest release now, not at the next
- * client start. `cognigy-setup update` does this before it moves a key into
- * the credential store: an engine from before the store existed cannot read
- * the reference left behind. True when the install succeeded.
- */
-export function refreshLauncherEngine(): boolean {
-  const res = runNpm(
-    [
-      "install",
-      `${PKG}@latest`,
-      "--prefix",
-      ENGINE_PREFIX,
-      "--no-fund",
-      "--no-audit",
-      "--loglevel=error",
-    ],
-    { timeout: 180_000 },
-  );
-  return res.status === 0 && !res.error;
 }
 
 /** Path to the engine package.json inside the per-user Desktop prefix. */
@@ -366,6 +430,8 @@ export interface DesktopUninstallResult {
   configPath: string;
   removedEntry: boolean;
   removedEngine: boolean;
+  /** What happened to the connector's key in the credential store. */
+  storedKey: KeyRemoval;
 }
 
 /**
@@ -395,16 +461,15 @@ export function uninstallClaudeDesktop(
     const { text, removed } = removeDesktopServerEntry(
       readFileSync(configPath, "utf-8"),
     );
-    if (removed && text) {
-      writeFileSync(configPath, text, { mode: 0o600 });
-      chmodSync(configPath, 0o600);
-    }
+    if (removed && text) writeDesktopConfig(configPath, text);
     removedEntry = removed;
   }
   // The connector's key has no other user: it leaves with the connector.
-  if (removedEntry) deleteStoredApiKey(DESKTOP_ENTRY, options.store);
+  const storedKey = removedEntry
+    ? deleteStoredApiKey(DESKTOP_ENTRY, options.store)
+    : "absent";
 
   const removedEngine = purgeEngine ? purgeUserHome() : false;
 
-  return { configPath, removedEntry, removedEngine };
+  return { configPath, removedEntry, removedEngine, storedKey };
 }

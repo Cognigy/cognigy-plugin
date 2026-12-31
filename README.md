@@ -86,7 +86,7 @@ Cursor is the one client that needs no installer at all: it collects your creden
 <details>
 <summary>Scripting / CI</summary>
 
-Skip the prompts with flags, and hand over the API key in the `COGNIGY_API_KEY` environment variable (in CI, map it from your secret store):
+Skip the prompts with flags, and hand over the API key in the `COGNIGY_API_KEY` environment variable (in CI, map it from your secret store). The URL comes from `--api-base-url`, or from `COGNIGY_API_BASE_URL` when you export it next to the key:
 
 ```
 npx -y -p @cognigy/plugin-engine@latest cognigy-setup \
@@ -96,6 +96,8 @@ npx -y -p @cognigy/plugin-engine@latest cognigy-setup \
 ```
 
 `--client` is repeatable; valid values are `claude-code`, `claude-desktop`, `codex`, `antigravity`, and `other-hosts`. Omit it in interactive mode to pick from the menu.
+
+A key from the environment needs its URL: the installer stops when it finds neither `--api-base-url` nor `COGNIGY_API_BASE_URL`, and never pairs that key with the default URL.
 
 `--api-key <key>` still works, but it shows the key in the shell history and in the process list, so the installer warns when you use it.
 
@@ -130,7 +132,7 @@ The [installer](#installation) collects your **Cognigy API base URL** and **API 
 
 | Operating system | Where the API key is kept                                                                |
 | ---------------- | ---------------------------------------------------------------------------------------- |
-| macOS            | The login keychain (entries named `cognigy-plugin`)                                      |
+| macOS            | The login keychain (items named `Cognigy Plugin API key (…)`, service `cognigy-plugin`)  |
 | Windows          | Encrypted for your Windows account (DPAPI), in `~/.cognigy-plugin/secrets.dpapi.json`    |
 | Linux            | The Secret Service keyring (GNOME Keyring, KWallet), through `secret-tool` (`libsecret`) |
 
@@ -148,7 +150,7 @@ What each client's files hold:
 npx -y -p @cognigy/plugin-engine@latest cognigy-setup update
 ```
 
-Update the plugin in every client afterwards: an engine from before this change cannot read the key from the store.
+An engine from before this change cannot read the key from the store. The update therefore asks before it moves the key when it could not update a client itself (Claude Code without its `claude` command, for example): update the plugin in that client, then answer yes. It also removes the key from the backup an earlier installer made of Claude Desktop's config (`claude_desktop_config.json.bak`).
 
 **What this protects.** Copies of your home directory (backups, sync tools, support bundles) and tools that scan it for secrets no longer contain the key. A program that runs under your account can still ask the credential store for it, as the engine does.
 

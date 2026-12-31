@@ -62,7 +62,7 @@ export interface SecretStore {
   get(account: string): string | null;
   /** Saves the secret and reads it back to be sure. Throws SecretStoreError. */
   set(account: string, secret: string): void;
-  /** Removes the entry. False when there was none. Never throws. */
+  /** Removes the entry. False when there was none. Throws SecretStoreError. */
   delete(account: string): boolean;
 }
 
@@ -213,7 +213,9 @@ function keychainStore(run: Run): SecretStore {
         ["delete-generic-password", "-a", account, "-s", SECRET_SERVICE],
         { timeoutMs },
       );
-      return res.status === 0 && !res.error;
+      if (res.status === NOT_FOUND) return false;
+      if (res.status !== 0 || res.error) throw failed(res, "security");
+      return true;
     },
   };
   return store;
@@ -277,12 +279,21 @@ function dpapiStore(
     return out;
   };
 
+  const fsFailure = (action: string, error: unknown) =>
+    new SecretStoreError(
+      `could not ${action} ${file} (${(error as NodeJS.ErrnoException).code ?? "error"})`,
+    );
+
   const readEntries = (): Record<string, string> => {
     let text: string;
     try {
       text = readFileSync(file, "utf8");
-    } catch {
-      return {};
+    } catch (error) {
+      // Only a missing file means "no entries". A file that is there but
+      // cannot be read now (locked by a virus scanner, say) still holds the
+      // keys: reading it as empty would make the next write drop them.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+      throw fsFailure("read", error);
     }
     try {
       const parsed: unknown = JSON.parse(text);
@@ -300,18 +311,23 @@ function dpapiStore(
   };
 
   const writeEntries = (entries: Record<string, string>) => {
-    if (Object.keys(entries).length === 0) {
-      rmSync(file, { force: true });
-      return;
-    }
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
     // Written whole, then renamed, so a reader never sees half a file.
     const temp = `${file}.${process.pid}.tmp`;
-    writeFileSync(temp, `${JSON.stringify(entries, null, 2)}\n`, {
-      mode: 0o600,
-    });
-    chmodSync(temp, 0o600);
-    renameSync(temp, file);
+    try {
+      if (Object.keys(entries).length === 0) {
+        rmSync(file, { force: true });
+        return;
+      }
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      writeFileSync(temp, `${JSON.stringify(entries, null, 2)}\n`, {
+        mode: 0o600,
+      });
+      chmodSync(temp, 0o600);
+      renameSync(temp, file);
+    } catch (error) {
+      rmSync(temp, { force: true, recursive: true });
+      throw fsFailure("write", error);
+    }
   };
 
   const store: SecretStore = {
@@ -331,26 +347,15 @@ function dpapiStore(
           "Protect",
           Buffer.from(secret, "utf8").toString("base64"),
         );
-        try {
-          writeEntries({ ...readEntries(), [account]: blob });
-        } catch (error) {
-          if (error instanceof SecretStoreError) throw error;
-          throw new SecretStoreError(
-            `could not write ${file} (${(error as NodeJS.ErrnoException).code ?? "error"})`,
-          );
-        }
+        writeEntries({ ...readEntries(), [account]: blob });
       });
     },
     delete(account) {
-      try {
-        const entries = readEntries();
-        if (!(account in entries)) return false;
-        delete entries[account];
-        writeEntries(entries);
-        return true;
-      } catch {
-        return false;
-      }
+      const entries = readEntries();
+      if (!(account in entries)) return false;
+      delete entries[account];
+      writeEntries(entries);
+      return true;
     },
   };
   return store;
@@ -400,13 +405,11 @@ function secretServiceStore(run: Run): SecretStore {
     },
     delete(account) {
       if (!ACCOUNT_PATTERN.test(account)) return false;
-      try {
-        if (store.get(account) === null) return false;
-      } catch {
-        return false;
-      }
+      // Looked up first, so the result says whether there was an entry.
+      if (store.get(account) === null) return false;
       const res = run(tool, ["clear", ...attributes(account)], { timeoutMs });
-      return res.status === 0 && !res.error;
+      if (res.status !== 0 || res.error) throw failed(res, tool);
+      return true;
     },
   };
   return store;
@@ -456,6 +459,12 @@ export function probeSecretStore(
     };
   } finally {
     // A tool that hung once would hang again.
-    if (!hung) store.delete(PROBE_ACCOUNT);
+    if (!hung) {
+      try {
+        store.delete(PROBE_ACCOUNT);
+      } catch {
+        // The throwaway entry stays behind. It holds no secret.
+      }
+    }
   }
 }

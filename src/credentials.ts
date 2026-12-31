@@ -11,6 +11,11 @@
  * in the server's `env` for Claude Desktop, which has its own entry so it can
  * stay on another tenant than the shared file.
  *
+ * A changed key is saved under a second entry first (`default-2`), and the file
+ * is switched to it in one rename. The URL in the file and the key behind its
+ * reference therefore always belong together, also when a write fails halfway:
+ * a new key is never left behind the old URL.
+ *
  * The key is written to a file unencrypted only when no store works on the
  * machine AND the user agreed (`allowPlaintext`). Files written before this
  * existed still work: the engine reads a plain `COGNIGY_API_KEY` as before, and
@@ -38,6 +43,19 @@ export const API_KEY_REF_FIELD = "COGNIGY_API_KEY_REF";
 export const SHARED_ENTRY = "default";
 /** Claude Desktop's own entry: its connector carries its own URL and key. */
 export const DESKTOP_ENTRY = "claude-desktop";
+
+/**
+ * In config.json next to a key that is unencrypted on purpose: the user agreed
+ * to it, or `cognigy-setup update` found no store to move it to. The engine
+ * then does not suggest `update` at every start.
+ */
+export const API_KEY_STORAGE_FIELD = "COGNIGY_API_KEY_STORAGE";
+export const STORAGE_IN_FILE = "file";
+
+/** The two store entries a saved key alternates between (see module docs). */
+export function entrySlots(entry: string): [string, string] {
+  return [entry, `${entry}-2`];
+}
 
 const REF_PATTERN = /^(keychain|dpapi|secret-service):([A-Za-z0-9._-]{1,64})$/;
 
@@ -89,7 +107,10 @@ export function resolveKeyRef(
 export interface SaveOptions {
   /** The user agreed to an unencrypted file when no store works. */
   allowPlaintext?: boolean;
-  /** For tests. `null` means "this machine has no store". */
+  /**
+   * The store to use. `null` means "this machine has no working store": the
+   * installer passes it after its probe failed, tests pass a fake.
+   */
   store?: SecretStore | null;
   /** For tests: the directory that holds config.json. */
   dir?: string;
@@ -108,42 +129,102 @@ export class NoCredentialStoreError extends Error {
 }
 
 /**
- * Put the key into the store. Returns the reference to write in its place, or
- * null when no store works and the caller may write the key itself
- * (`allowPlaintext`). Throws NoCredentialStoreError otherwise.
+ * The store is there but did not take the key (locked, hung, or a value it
+ * cannot hold). Never answered with an unencrypted file: that is only for a
+ * machine without a working store, which the installer finds out up front.
  */
-export function storeApiKey(
+export class KeyNotSavedError extends Error {
+  constructor(
+    label: string,
+    readonly reason: string,
+  ) {
+    super(`The API key was not saved in the ${label}: ${reason}.`);
+    this.name = "KeyNotSavedError";
+  }
+}
+
+/** A key that is in the store, but that no file refers to yet. */
+export interface StagedKey {
+  /** The reference to write next to the URL. */
+  ref: string;
+  kind: SecretStoreKind;
+  /** After the file with `ref` is written: removes the key it replaced. */
+  commit(): void;
+  /** When that write failed: removes the staged key. The old pair still works. */
+  discard(): void;
+}
+
+/**
+ * Put the key into the store without touching the entry `currentRef` points
+ * at, so the file that holds `currentRef` keeps working until it is rewritten.
+ * Returns null when no store works and the caller may write the key itself
+ * (`allowPlaintext`). Throws NoCredentialStoreError or KeyNotSavedError.
+ */
+export function stageApiKey(
   entry: string,
   apiKey: string,
+  currentRef: string | undefined,
   options: SaveOptions = {},
-): string | null {
+): StagedKey | null {
   const store = options.store === undefined ? secretStoreFor() : options.store;
-  let reason = "this operating system has no supported credential store";
-  if (store) {
+  if (!store) {
+    if (options.allowPlaintext) return null;
+    throw new NoCredentialStoreError(
+      "this operating system has no supported credential store",
+    );
+  }
+  const slots = entrySlots(entry);
+  const current = currentRef ? parseKeyRef(currentRef) : null;
+  const live =
+    current && current.kind === store.kind && slots.includes(current.entry)
+      ? current.entry
+      : null;
+  const remove = (slot: string) => {
     try {
-      // A second client in the same run finds the key already there.
-      let current: string | null = null;
+      store.delete(slot);
+    } catch {
+      // A leftover entry no file refers to. `uninstall --purge` removes it.
+    }
+  };
+  try {
+    if (live) {
+      let saved: string | null = null;
       try {
-        current = store.get(entry);
+        saved = store.get(live);
       } catch (error) {
-        // A hung tool would hang again. Any other failure: `set` may still
-        // work (it replaces an entry that cannot be read), or says why not.
+        // A hung tool would hang again. Any other failure: the entry cannot
+        // be read (a Windows blob from another machine), so it is replaced.
         if (storeTimedOut(error)) throw error;
       }
-      if (current !== apiKey) store.set(entry, apiKey);
-      return formatKeyRef(store.kind, entry);
-    } catch (error) {
-      reason = error instanceof Error ? error.message : String(error);
+      // Same key as before, e.g. the second client of one installer run.
+      if (saved === apiKey) {
+        return {
+          ref: formatKeyRef(store.kind, live),
+          kind: store.kind,
+          commit: () => undefined,
+          discard: () => undefined,
+        };
+      }
     }
+    const target = live === slots[0] ? slots[1] : slots[0];
+    store.set(target, apiKey);
+    return {
+      ref: formatKeyRef(store.kind, target),
+      kind: store.kind,
+      commit: () => remove(target === slots[0] ? slots[1] : slots[0]),
+      discard: () => remove(target),
+    };
+  } catch (error) {
+    throw new KeyNotSavedError(
+      store.label,
+      error instanceof Error ? error.message : String(error),
+    );
   }
-  if (options.allowPlaintext) return null;
-  throw new NoCredentialStoreError(reason);
 }
 
 export interface SavedCredentials {
   /** The config.json that was written. */
   file: string;
-  storage: SecretStoreKind | "plaintext";
   /** Where things are now, for the installer's output. */
   summary: string;
 }
@@ -156,23 +237,36 @@ export function saveCredentials(
   creds: UserConfigFile,
   options: SaveOptions = {},
 ): SavedCredentials {
-  const { COGNIGY_API_KEY: apiKey = "", ...rest } = creds;
-  const ref = storeApiKey(SHARED_ENTRY, apiKey, options);
   const dir = options.dir ?? USER_CONFIG_DIR;
-  if (!ref) {
-    const file = writeUserConfigFile(creds, dir);
-    return {
-      file,
-      storage: "plaintext",
-      summary: `API key and URL in ${file}, unencrypted`,
-    };
+  const current = readUserConfigFile(join(dir, "config.json"));
+  const { COGNIGY_API_KEY: apiKey = "", ...rest } = creds;
+  const staged = stageApiKey(
+    SHARED_ENTRY,
+    apiKey,
+    current[API_KEY_REF_FIELD],
+    options,
+  );
+  if (!staged) {
+    const file = writeUserConfigFile(
+      { ...creds, [API_KEY_STORAGE_FIELD]: STORAGE_IN_FILE },
+      dir,
+    );
+    return { file, summary: `API key and URL in ${file}, unencrypted` };
   }
-  const file = writeUserConfigFile({ ...rest, [API_KEY_REF_FIELD]: ref }, dir);
-  const kind = (parseKeyRef(ref) as { kind: SecretStoreKind }).kind;
+  let file: string;
+  try {
+    file = writeUserConfigFile(
+      { ...rest, [API_KEY_REF_FIELD]: staged.ref },
+      dir,
+    );
+  } catch (error) {
+    staged.discard();
+    throw error;
+  }
+  staged.commit();
   return {
     file,
-    storage: kind,
-    summary: `API key in the ${SECRET_STORE_LABELS[kind]}, URL in ${file}`,
+    summary: `API key in the ${SECRET_STORE_LABELS[staged.kind]}, URL in ${file}`,
   };
 }
 
@@ -193,15 +287,23 @@ export function moveConfigFileKey(
 ): MoveResult | null {
   const dir = options.dir ?? USER_CONFIG_DIR;
   const file = join(dir, "config.json");
-  const { COGNIGY_API_KEY: apiKey, ...rest } = readUserConfigFile(file);
+  const rest = readUserConfigFile(file);
+  const apiKey = rest.COGNIGY_API_KEY;
   if (!apiKey) return null;
+  delete rest.COGNIGY_API_KEY;
+  delete rest[API_KEY_STORAGE_FIELD];
   try {
-    const ref = storeApiKey(SHARED_ENTRY, apiKey, {
+    const staged = stageApiKey(SHARED_ENTRY, apiKey, rest[API_KEY_REF_FIELD], {
       store: options.store,
-    }) as string;
-    writeUserConfigFile({ ...rest, [API_KEY_REF_FIELD]: ref }, dir);
-    const kind = (parseKeyRef(ref) as { kind: SecretStoreKind }).kind;
-    return { file, moved: true, detail: SECRET_STORE_LABELS[kind] };
+    }) as StagedKey;
+    try {
+      writeUserConfigFile({ ...rest, [API_KEY_REF_FIELD]: staged.ref }, dir);
+    } catch (error) {
+      staged.discard();
+      throw error;
+    }
+    staged.commit();
+    return { file, moved: true, detail: SECRET_STORE_LABELS[staged.kind] };
   } catch (error) {
     return { file, moved: false, detail: reasonOf(error) };
   }
@@ -212,22 +314,54 @@ export function configFileHasPlainKey(dir: string = USER_CONFIG_DIR): boolean {
   return Boolean(readUserConfigFile(join(dir, "config.json")).COGNIGY_API_KEY);
 }
 
-/** Why a save failed, without the advice NoCredentialStoreError adds. */
+/**
+ * Note in config.json that its key stays unencrypted because no store works,
+ * so the engine stops suggesting `cognigy-setup update` at every start. The
+ * next `update` still tries again. Never throws.
+ */
+export function keepConfigFileKey(dir: string = USER_CONFIG_DIR): void {
+  try {
+    const config = readUserConfigFile(join(dir, "config.json"));
+    if (!config.COGNIGY_API_KEY) return;
+    if (config[API_KEY_STORAGE_FIELD] === STORAGE_IN_FILE) return;
+    writeUserConfigFile(
+      { ...config, [API_KEY_STORAGE_FIELD]: STORAGE_IN_FILE },
+      dir,
+    );
+  } catch {
+    // Only the engine's reminder depends on it.
+  }
+}
+
+/** Why a save failed, without the advice the error classes add. */
 export function reasonOf(error: unknown): string {
   if (error instanceof NoCredentialStoreError) return error.reason;
+  if (error instanceof KeyNotSavedError) return error.reason;
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Remove an entry from the store. False when there was none. Never throws. */
+export type KeyRemoval = "removed" | "absent" | "failed";
+
+/**
+ * Remove a saved key (both of its entries) from the store. "failed" when the
+ * store did not answer or refused, so the key may still be there. Never throws.
+ */
 export function deleteStoredApiKey(
   entry: string,
   store: SecretStore | null = secretStoreFor(),
-): boolean {
-  try {
-    return store ? store.delete(entry) : false;
-  } catch {
-    return false;
+): KeyRemoval {
+  if (!store) return "absent";
+  let result: KeyRemoval = "absent";
+  for (const slot of entrySlots(entry)) {
+    try {
+      if (store.delete(slot) && result === "absent") result = "removed";
+    } catch (error) {
+      result = "failed";
+      // A hung tool would hang again.
+      if (storeTimedOut(error)) break;
+    }
   }
+  return result;
 }
 
 /**
