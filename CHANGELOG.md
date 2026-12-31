@@ -1,3 +1,9 @@
+## [1.29.2](https://github.com/Cognigy/cognigy-plugin/compare/v1.29.1...v1.29.2) (2026-12-31)
+
+### Bug Fixes
+
+* **tools:** label tools that overwrite existing data as destructive ([#105](https://github.com/Cognigy/cognigy-plugin/issues/105)) ([32ca3ad](https://github.com/Cognigy/cognigy-plugin/commit/32ca3ad5ee9fca491d2fe2754cd28f1266a2ce45))
+
 ## [1.29.1](https://github.com/Cognigy/cognigy-plugin/compare/v1.29.0...v1.29.1) (2026-12-30)
 
 ### Bug Fixes
