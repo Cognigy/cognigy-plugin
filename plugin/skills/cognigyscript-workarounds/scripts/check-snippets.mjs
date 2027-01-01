@@ -88,15 +88,19 @@ for (const language of ["en", "de", "fr", "es", "it", "nl", "pt"]) {
   const part = (options, type) => (x) => new Intl.DateTimeFormat(language, { timeZone: "UTC", day: "numeric", month: "long", ...options }).formatToParts(x).find((p) => p.type === type).value;
   await check("months " + language, "date-format.js", `formatDate(x, "MMMM", "${language}")`, days, part({}, "month"));
   await check("days " + language, "date-format.js", `formatDate(x, "dddd", "${language}")`, days, part({ weekday: "long" }, "weekday"));
+  const short = { month: "short", year: "numeric" };
+  await check("short months " + language, "date-format.js", `formatDate(x, "MMM", "${language}")`, days, part(short, "month"));
+  await check("short days " + language, "date-format.js", `formatDate(x, "ddd", "${language}")`, days, part({ ...short, weekday: "short" }, "weekday"));
 }
 const noonish = days.slice(0, 40).map((d, i) => d + i * 2222222);
 await check("de long date", "date-format.js", `formatDate(x, "D. MMMM YYYY", "de", "Europe/Berlin")`, noonish, (x) => new Date(x).toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Berlin" }));
 await check("en-US time", "date-format.js", `formatDate(x, "h:mm:ss A", "en", "America/New_York")`, noonish, (x) => new Date(x).toLocaleTimeString("en-US", { timeZone: "America/New_York" }).replace(/\s/g, " "));
 await check("literal text", "date-format.js", `formatDate(x, "D [de] MMMM [de] YYYY", "es")`, noonish, (x) => new Date(x).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }));
 
-const pairsText = [["a", "A"], ["é", "E"], ["Müller", "MULLER"], ["a", "b"], ["ß", "s"]];
-await check("equals", "text.js", "equalsIgnoringCaseAndAccents(x[0], x[1])", pairsText, ([a, b]) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0);
-await check("natural", "text.js", "compareNatural(x[0], x[1])", [["item 9", "item 10"], ["a10b2", "a10b10"], ["a", "a1"], ["2", "10"], ["b1", "a2"], ["x", "x"]], ([a, b]) => a.localeCompare(b, undefined, { numeric: true }));
+const pairsText = [["a", "A"], ["é", "E"], ["Müller", "MULLER"], ["a", "b"], ["ß", "s"], ["Straße", "STRASSE"], ["ø", "O"], ["Łódź", "lodz"], ["Æ", "ae"], ["œuvre", "OEUVRE"], ["đ", "d"], ["ð", "D"], ["İ", "i"], ["ı", "i"], ["a-b", "ab"]];
+await check("equals", "text.js", "equalsIgnoringCaseAndAccents(x[0], x[1])", pairsText, ([a, b]) => a.localeCompare(b, "en", { sensitivity: "base" }) === 0);
+const sortable = ["", "a", "a1", "a01", "a-1", "a2", "a 2", "a10", "a10b2", "a10b10", "a-10", "b1", "B1", "ä2", "2", "10", "0", "00", "x", "item 9", "item 10", "item9007199254740992", "item9007199254740993", "1.9", "1.10"];
+await check("natural", "text.js", "compareNatural(x[0], x[1])", sortable.flatMap((a) => sortable.map((b) => [a, b])), ([a, b]) => a.localeCompare(b, "en", { numeric: true }));
 await check("matchNamed", "text.js", "matchNamed(x, /(\\d{4})-(\\d{2})/, ['y', 'm'])", ["on 2026-11", "none"], (x) => { const m = x.match(/(?<y>\d{4})-(?<m>\d{2})/); return m ? { ...m.groups } : null; });
 await check("htmlTag", "text.js", "htmlTag('b', x)", ["hi"], (x) => "<b>" + x + "</b>");
 

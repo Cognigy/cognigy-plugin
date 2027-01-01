@@ -15,8 +15,8 @@ No error, wrong result. Look for these first.
 | `moment().locale('de').format('LLLL')`, `moment.locale('de')` | English | `formatDate(...)` |
 | `'2026-11'.replace(/(?<y>\d+)-(?<m>\d+)/, '$<m>/$<y>')` | The text `$<m>/$<y>` | `.replace(/(\d+)-(\d+)/, '$2/$1')` |
 | `(1234.5).toLocaleString()` | `1234.5`, no separator | `formatNumber(1234.5, 'en-US')` |
-| `a.localeCompare(b, undefined, { numeric: true })` | Options ignored, `10` before `9` | `compareNatural(a, b)` |
-| `a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0` | Options ignored | `equalsIgnoringCaseAndAccents(a, b)` |
+| `a.localeCompare(b, undefined, { numeric: true })` | Options ignored, `10` before `9` | `compareNatural(a, b)`; Extension if the order must follow the rules of one language |
+| `a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0` | Options ignored | `equalsIgnoringCaseAndAccents(a, b)`; Extension for languages where `ø`, `å` or `ä` is a separate letter, such as Danish or Swedish |
 | `'I'.toLocaleLowerCase('tr')` | Not Turkish | `.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase()` |
 | `'ä'.repeat(3)` | `ää`: the first character is lost when the text is not ASCII | `Array(3 + 1).join('ä')` |
 

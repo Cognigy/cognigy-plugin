@@ -1,34 +1,49 @@
 // Replaces Intl.DateTimeFormat, Date.prototype.toLocale*String and moment.locale().
 // Plain ECMAScript. Delete the languages and time zones you do not need.
 
+// The short names are the ones Intl uses next to a day number, with their dots: "5. Jan. 2026", "5 janv. 2026".
 const DATE_NAMES = {
   en: {
     months: "January February March April May June July August September October November December".split(" "),
+    shortMonths: "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" "),
     days: "Sunday Monday Tuesday Wednesday Thursday Friday Saturday".split(" "),
+    shortDays: "Sun Mon Tue Wed Thu Fri Sat".split(" "),
   },
   de: {
     months: "Januar Februar März April Mai Juni Juli August September Oktober November Dezember".split(" "),
+    shortMonths: "Jan. Feb. März Apr. Mai Juni Juli Aug. Sept. Okt. Nov. Dez.".split(" "),
     days: "Sonntag Montag Dienstag Mittwoch Donnerstag Freitag Samstag".split(" "),
+    shortDays: "So. Mo. Di. Mi. Do. Fr. Sa.".split(" "),
   },
   fr: {
     months: "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split(" "),
+    shortMonths: "janv. févr. mars avr. mai juin juil. août sept. oct. nov. déc.".split(" "),
     days: "dimanche lundi mardi mercredi jeudi vendredi samedi".split(" "),
+    shortDays: "dim. lun. mar. mer. jeu. ven. sam.".split(" "),
   },
   es: {
     months: "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(" "),
+    shortMonths: "ene feb mar abr may jun jul ago sept oct nov dic".split(" "),
     days: "domingo lunes martes miércoles jueves viernes sábado".split(" "),
+    shortDays: "dom lun mar mié jue vie sáb".split(" "),
   },
   it: {
     months: "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split(" "),
+    shortMonths: "gen feb mar apr mag giu lug ago set ott nov dic".split(" "),
     days: "domenica lunedì martedì mercoledì giovedì venerdì sabato".split(" "),
+    shortDays: "dom lun mar mer gio ven sab".split(" "),
   },
   nl: {
     months: "januari februari maart april mei juni juli augustus september oktober november december".split(" "),
+    shortMonths: "jan feb mrt apr mei jun jul aug sep okt nov dec".split(" "),
     days: "zondag maandag dinsdag woensdag donderdag vrijdag zaterdag".split(" "),
+    shortDays: "zo ma di wo do vr za".split(" "),
   },
   pt: {
     months: "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split(" "),
+    shortMonths: "jan. fev. mar. abr. mai. jun. jul. ago. set. out. nov. dez.".split(" "),
     days: "domingo segunda-feira terça-feira quarta-feira quinta-feira sexta-feira sábado".split(" "),
+    shortDays: "dom. seg. ter. qua. qui. sex. sáb.".split(" "),
   },
 };
 
@@ -110,13 +125,13 @@ function formatDate(date, pattern, language, timeZone) {
     YYYY: String(local.getUTCFullYear()),
     YY: pad(local.getUTCFullYear() % 100),
     MMMM: names.months[month],
-    MMM: names.months[month].slice(0, 3),
+    MMM: names.shortMonths[month],
     MM: pad(month + 1),
     M: String(month + 1),
     DD: pad(local.getUTCDate()),
     D: String(local.getUTCDate()),
     dddd: names.days[local.getUTCDay()],
-    ddd: names.days[local.getUTCDay()].slice(0, 3),
+    ddd: names.shortDays[local.getUTCDay()],
     HH: pad(hours),
     H: String(hours),
     hh: pad(hours % 12 || 12),

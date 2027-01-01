@@ -34,9 +34,13 @@ const RULES = [
 ];
 const KNOWN_GLOBALS = new Set("input context profile ci cc cp cd inputData analyticsdata api actions module exports".split(" "));
 
-// Blanks comments but keeps the line breaks. "://" in a URL is not a comment.
-const withoutComments = (code) =>
-  code.replace(/\/\*[\s\S]*?\*\/|(^|[^:"'`\\])\/\/[^\n]*/g, (match, before = "") => before + match.slice(before.length).replace(/[^\n]/g, " "));
+// Blanks comments but keeps the line breaks. Strings and regular expressions are matched first and kept, because
+// they can contain "//" or "/*". "://" in a URL without quotes is not a comment either.
+const STRING = /"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`/;
+const REGEX = /\/(?<=(?:^|[=(,:;!&|?[{}>]|\breturn)\s*\/)(?![*/\s])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\//;
+const COMMENT = /\/\*[\s\S]*?\*\/|(?<!:)\/\/[^\n]*/;
+const KEPT_OR_COMMENT = new RegExp(`(${STRING.source}|${REGEX.source})|${COMMENT.source}`, "g");
+const withoutComments = (code) => code.replace(KEPT_OR_COMMENT, (match, kept) => kept ?? match.replace(/[^\n]/g, " "));
 
 function undeclaredVariables(code) {
   const hits = [];

@@ -29,10 +29,14 @@ export function formatNumberValue(
   return new Intl.NumberFormat(requireLocale(locale, Intl.NumberFormat.supportedLocalesOf(locale)), allOptions).format(number);
 }
 
-/** `value` is an ISO date or a timestamp in milliseconds. */
+/**
+ * `value` is a timestamp in milliseconds or an ISO date. A number is always a timestamp. Text that is a whole
+ * number is a timestamp too, except four digits: "2026" is a year in ISO 8601.
+ */
 export function formatDateValue(value: unknown, locale: string, options: Intl.DateTimeFormatOptions = {}): string {
   const text = requireText(value).trim();
-  const date = new Date(/^-?\d{5,}$/.test(text) ? Number(text) : text);
+  const isTimestamp = typeof value === "number" || (/^-?\d+$/.test(text) && !/^\d{4}$/.test(text));
+  const date = new Date(isTimestamp ? Number(text) : text);
   if (text === "" || Number.isNaN(date.getTime())) throw new Error(`"${value}" is not a date`);
   return new Intl.DateTimeFormat(requireLocale(locale, Intl.DateTimeFormat.supportedLocalesOf(locale)), options).format(date);
 }

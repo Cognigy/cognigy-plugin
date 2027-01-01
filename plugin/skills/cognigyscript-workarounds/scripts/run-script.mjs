@@ -11,13 +11,30 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 
 const [codeFile, dataFile] = process.argv.slice(2);
 if (!codeFile) {
   console.error("Usage: node run-script.mjs <node-code.js> [test-data.json]");
   process.exit(2);
 }
+
+// The timeout of node:vm does not cover code after an await, so the script runs in a second process that can be stopped.
+const DEADLINE_MS = 3000;
+if (!process.env.RUN_SCRIPT_CHILD) {
+  const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], {
+    env: { ...process.env, RUN_SCRIPT_CHILD: "1" },
+    stdio: "inherit",
+    timeout: DEADLINE_MS,
+    killSignal: "SIGKILL",
+  });
+  if (child.error?.code === "ETIMEDOUT") console.error(`The script failed: stopped after ${DEADLINE_MS / 1000} seconds`);
+  else if (child.error) console.error("Could not start the script: " + child.error.message);
+  process.exit(child.status ?? 1);
+}
+
 const { input = {}, context = {}, profile = {} } = dataFile ? JSON.parse(fs.readFileSync(dataFile, "utf8")) : {};
 
 const requireHere = createRequire(path.resolve("run-script.cjs"));

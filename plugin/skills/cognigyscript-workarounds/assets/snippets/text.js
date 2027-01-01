@@ -6,23 +6,21 @@ function removeAccents(text) {
   return String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
-// a.localeCompare(b, undefined, { sensitivity: "base" }) === 0
+// a.localeCompare(b, "en", { sensitivity: "base" }) === 0, for text in Latin letters: "Straße" equals "STRASSE".
+// Some languages count these as different letters, for example "ø" and "o" in Danish: use the Extension there.
 function equalsIgnoringCaseAndAccents(a, b) {
-  return removeAccents(a).toLowerCase() === removeAccents(b).toLowerCase();
+  const letters = { ß: "ss", æ: "ae", œ: "oe", ø: "o", ł: "l", đ: "d", ð: "d" };
+  const simplify = (text) => removeAccents(text).toLowerCase().replace(/[ßæœøłđð]/g, (letter) => letters[letter]);
+  return simplify(a) === simplify(b);
 }
 
 // a.localeCompare(b, undefined, { numeric: true }): "item 9" sorts before "item 10".
 function compareNatural(a, b) {
-  const partsA = String(a).match(/\d+|\D+/g) || [];
-  const partsB = String(b).match(/\d+|\D+/g) || [];
-  for (let i = 0; i < Math.min(partsA.length, partsB.length); i++) {
-    const bothNumbers = /^\d/.test(partsA[i]) && /^\d/.test(partsB[i]);
-    const order = bothNumbers
-      ? Number(partsA[i]) - Number(partsB[i])
-      : partsA[i].localeCompare(partsB[i]);
-    if (order !== 0) return order < 0 ? -1 : 1;
-  }
-  return Math.sign(partsA.length - partsB.length);
+  const numbers = (String(a) + " " + String(b)).match(/\d+/g) || [];
+  const width = Math.max(0, ...numbers.map((digits) => digits.length));
+  // With all numbers at the same width, comparing the text also compares the numbers.
+  const pad = (text) => String(text).replace(/\d+/g, (digits) => digits.replace(/^0+/, "").padStart(width, "0"));
+  return Math.sign(pad(a).localeCompare(pad(b)));
 }
 
 // text.match(/(?<year>\d{4})-(?<month>\d{2})/).groups
