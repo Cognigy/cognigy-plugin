@@ -18,12 +18,20 @@ const NUMBER_LOCALES = {
 };
 
 // Rounds half away from zero on the decimal digits, as Intl does (1.005 -> "1.01").
-// Number.prototype.toFixed alone gives "1.00".
+// Works on the text of the number: toFixed alone gives "1.00", and is off by a cent
+// for large amounts.
 function roundToDigits(value, maxDigits) {
   const [mantissa, exponent] = String(value).split("e");
-  const shifted = Math.round(Number(mantissa + "e" + (Number(exponent || 0) + maxDigits)));
-  const [digits, shiftedExponent] = String(shifted).split("e");
-  return Number(digits + "e" + (Number(shiftedExponent || 0) - maxDigits)).toFixed(maxDigits);
+  const [whole, fraction = ""] = mantissa.split(".");
+  const extra = fraction.length - Number(exponent || 0) - maxDigits; // digits to cut off
+  const digits = (whole + fraction).padStart(extra + 1, "0");
+
+  let scaled = BigInt(extra > 0 ? digits.slice(0, -extra) : digits + "0".repeat(-extra));
+  if (extra > 0 && digits[digits.length - extra] >= "5") scaled += BigInt(1);
+
+  const text = String(scaled).padStart(maxDigits + 1, "0");
+  const point = text.length - maxDigits;
+  return text.slice(0, point) + "." + text.slice(point);
 }
 
 // options: minDigits and maxDigits are the fraction digits (default 0 and 3, as in Intl).

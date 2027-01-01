@@ -26,7 +26,7 @@ async function check(name, file, expression, items, native) {
   });
 }
 
-const texts = ["", "a", "ab", "abc", "user:pä$$wörd", "日本語", "😀 ok", "x\ny\t\"q\"", "€".repeat(500), "~~~???>>>"];
+const texts = ["", "a", "ab", "abc", "user:pä$$wörd", "日本語", "😀 ok", "x\ny\t\"q\"", "€".repeat(500), "~~~???>>>", "😀".slice(0, 1), "a" + "😀".slice(1) + "b😀"];
 const b64 = (t, enc) => Buffer.from(t).toString(enc);
 await check("base64Encode", "encoding.js", "base64Encode(x)", texts, (x) => b64(x, "base64"));
 await check("base64UrlEncode", "encoding.js", "base64UrlEncode(x)", texts, (x) => b64(x, "base64url"));
@@ -48,7 +48,7 @@ for (const text of texts) {
 }
 if (/\n|\}\}|\{\{/.test(inline)) (failed++, console.log("FAIL inline base64 must be one line without {{ or }}"));
 
-const numbers = [0, -0, 1, -1, 0.5, 1.005, 2.5, -2.5, 0.0005, 1e-7, 999, 999.9995, 1000, 1234.5, 9999.99, -1234.565, 12345.678, 1234567.891, 99999999999.99];
+const numbers = [0, -0, 1, -1, 0.5, 1.005, 2.5, -2.5, 0.0005, 1e-7, 999, 999.9995, 1000, 1234.5, 9999.99, -1234.565, 12345.678, 1234567.891, 99999999999.99, 12345678901234.56, 100000000000000.1, -100000000000000.1, 999999999999999.9];
 const locales = ["en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "it-IT", "nl-NL", "pt-BR", "pl-PL", "da-DK", "tr-TR"];
 const pairs = locales.flatMap((l) => numbers.filter((n) => !Object.is(n, -0)).map((n) => [n, l]));
 await check("formatNumber", "number-format.js", "formatNumber(x[0], x[1])", pairs, ([n, l]) => n.toLocaleString(l));
