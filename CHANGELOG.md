@@ -1,3 +1,9 @@
+## [1.30.0](https://github.com/Cognigy/cognigy-plugin/compare/v1.29.2...v1.30.0) (2027-01-02)
+
+### Features
+
+* **skills:** add cognigyscript-workarounds skill ([#108](https://github.com/Cognigy/cognigy-plugin/issues/108)) ([cace5cd](https://github.com/Cognigy/cognigy-plugin/commit/cace5cd363d343a34282b8449e22c4de93d3e9ee))
+
 ## [1.29.2](https://github.com/Cognigy/cognigy-plugin/compare/v1.29.1...v1.29.2) (2026-12-31)
 
 ### Bug Fixes
