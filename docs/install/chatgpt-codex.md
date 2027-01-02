@@ -2,12 +2,12 @@
 
 One install covers the **ChatGPT desktop app**, the **Codex CLI**, and the **IDE extension** — they all read the same config.
 
-|                  |                                                        |
-| ---------------- | ------------------------------------------------------ |
-| **You get**      | Tools and skills                                       |
-| **Agents**       | Not supported — Codex subagents use a different format |
-| **Credentials**  | `~/.cognigy-plugin/config.json` (`chmod 600`)          |
-| **Auto-updates** | Yes — restart to pick up a new release                 |
+|                  |                                                          |
+| ---------------- | -------------------------------------------------------- |
+| **You get**      | Tools and skills                                         |
+| **Agents**       | Not supported — Codex subagents use a different format   |
+| **Credentials**  | API key in the OS credential store; URL in `config.json` |
+| **Auto-updates** | Yes — restart to pick up a new release                   |
 
 ## Install
 
@@ -41,7 +41,7 @@ npx -y -p @cognigy/plugin-engine@latest cognigy-setup uninstall --client codex
 
 Or in the app: **Plugins** in the sidebar → **⋯** on Cognigy → **Uninstall**.
 
-Drop `--client` to uninstall from every client. Add `--purge` to also delete `~/.cognigy-plugin` — the credentials file every client shares.
+Drop `--client` to uninstall from every client. Add `--purge` to also delete `~/.cognigy-plugin` and the API key in the credential store — the credentials every client shares.
 
 ## Troubleshooting
 
@@ -49,7 +49,7 @@ Drop `--client` to uninstall from every client. Add `--purge` to also delete `~/
 
 **`npx: command not found`.** GUI apps launch with a reduced `PATH`, so a Node installed via nvm, fnm, or volta can be invisible to the ChatGPT app. Quit the app completely and relaunch it from a terminal.
 
-**"Environment variables" is empty under Settings → MCPs → Cognigy MCP.** That's intended — leave it. Your key lives in `~/.cognigy-plugin/config.json` instead, which is why the tools work with those fields blank. Filling them in would copy the key into `config.toml` as plaintext.
+**"Environment variables" is empty under Settings → MCPs → Cognigy MCP.** That's intended — leave it. Your key is in your operating system's credential store and `~/.cognigy-plugin/config.json` points at it, which is why the tools work with those fields blank. Filling them in would copy the key into `config.toml` as plaintext.
 
 ---
 
@@ -74,7 +74,7 @@ plus writing your credentials. Without the CLI it writes the credentials and pri
 codex mcp remove cognigy
 ```
 
-**Credentials.** `config.toml` has no keychain, and Codex cannot prompt a plugin for secrets, so the installer keeps them out of it entirely: `~/.cognigy-plugin/config.json` (`chmod 600`), which the engine reads whenever `COGNIGY_API_BASE_URL` / `COGNIGY_API_KEY` are absent from the environment. Exported env vars still win if you prefer to set them per shell.
+**Credentials.** `config.toml` has no keychain, and Codex cannot prompt a plugin for secrets, so the installer keeps them out of it entirely. The API key goes into your operating system's credential store; `~/.cognigy-plugin/config.json` holds the URL and a reference to the key. The engine reads that file whenever `COGNIGY_API_BASE_URL` / `COGNIGY_API_KEY` are absent from the environment. See [Configuration](../../README.md#configuration) for a machine without a credential store. Exported env vars still win if you prefer to set them per shell.
 
 **Updates are automatic.** Codex re-checks its configured Git marketplaces every time plugins start up, and replaces the cached plugin when the branch has moved ([openai/codex#17425](https://github.com/openai/codex/pull/17425), on by default since April 2026). A new plugin version carries a new engine pin, so the tools follow along. In practice: restart the app now and then and you are current.
 

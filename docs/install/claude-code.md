@@ -15,7 +15,7 @@ Covers the **Claude Code CLI** and the **Claude Desktop "Code" tab** — since t
 
 It adds the `Cognigy/cognigy-plugin` marketplace, installs the plugin at user scope, and routes your API key into the OS keychain via `claude plugin install --config`. Restart Claude Code (or run `/reload-plugins`) and you're done.
 
-**No `claude` CLI on PATH?** The installer falls back to writing `~/.cognigy-plugin/config.json` (`chmod 600`) and prints the commands to finish by hand:
+**No `claude` CLI on PATH?** The installer falls back to saving the credentials itself (API key in your operating system's credential store, URL in `~/.cognigy-plugin/config.json`) and prints the commands to finish by hand:
 
 ```
 /plugin marketplace add Cognigy/cognigy-plugin
@@ -48,7 +48,7 @@ A normal restart often isn't enough — the old process lingers and the plugin w
 npx -y -p @cognigy/plugin-engine@latest cognigy-setup uninstall --client claude-code
 ```
 
-Without `--client` it removes the plugin from every client. Add `--purge` to also delete `~/.cognigy-plugin` — that file holds the credentials **all** clients fall back to, so purging while others stay installed breaks them. By hand: `/plugin uninstall cognigy@cognigy-plugin` then `/plugin marketplace remove cognigy-plugin`.
+Without `--client` it removes the plugin from every client. Add `--purge` to also delete `~/.cognigy-plugin` and the API keys the installer saved in your operating system's credential store — those are the credentials **all** clients fall back to, so purging while others stay installed breaks them. By hand: `/plugin uninstall cognigy@cognigy-plugin` then `/plugin marketplace remove cognigy-plugin`.
 
 ## Troubleshooting
 

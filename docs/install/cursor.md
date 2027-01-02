@@ -38,7 +38,7 @@ Remove the plugin in Cursor. Nothing is written outside Cursor's own configurati
 npx -y -p @cognigy/plugin-engine@latest cognigy-setup uninstall --client other-hosts --purge
 ```
 
-`--purge` deletes `~/.cognigy-plugin`, which every client shares — don't pass it while another client is still installed.
+`--purge` deletes `~/.cognigy-plugin` and the API keys the installer saved in your operating system's credential store. Every client shares them — don't pass it while another client is still installed.
 
 ## Troubleshooting
 
@@ -50,7 +50,7 @@ The variables are empty, or Cursor loaded the plugin from the vendor-neutral [Ag
 npx -y -p @cognigy/plugin-engine@latest cognigy-setup --client other-hosts
 ```
 
-That writes `~/.cognigy-plugin/config.json` (`chmod 600`) and touches no Cursor config. See [other-hosts.md](other-hosts.md).
+That saves the API key in your operating system's credential store, writes the URL to `~/.cognigy-plugin/config.json`, and touches no Cursor config. See [other-hosts.md](other-hosts.md).
 
 **`npx: command not found` when the server starts**
 

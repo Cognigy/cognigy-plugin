@@ -14,7 +14,7 @@ Both steps are required, in either order. The standard's portable config deliber
 |                  |                                                                                |
 | ---------------- | ------------------------------------------------------------------------------ |
 | **You get**      | Whatever the host supports — tools always; skills and agents where implemented |
-| **Credentials**  | `~/.cognigy-plugin/config.json` (`chmod 600`)                                  |
+| **Credentials**  | API key in the OS credential store; URL in `~/.cognigy-plugin/config.json`     |
 | **Extra steps**  | Install the plugin in the host itself — the installer wires nothing            |
 | **Auto-updates** | Managed by the host                                                            |
 
@@ -26,7 +26,7 @@ Both steps are required, in either order. The standard's portable config deliber
 npx -y -p @cognigy/plugin-engine@latest cognigy-setup --client other-hosts
 ```
 
-It writes your API base URL and key to `~/.cognigy-plugin/config.json` and stops. Nothing is added to any client config, so it is safe to combine with any other target.
+It saves your API key in your operating system's credential store, writes the API base URL and a reference to the key to `~/.cognigy-plugin/config.json`, and stops. On a machine without a credential store it asks before it writes the key into that file unencrypted (see [Configuration](../../README.md#configuration)). Nothing is added to any client config, so it is safe to combine with any other target.
 
 Then install the plugin in your host.
 
@@ -71,7 +71,7 @@ Remove the plugin in the host, then:
 npx -y -p @cognigy/plugin-engine@latest cognigy-setup uninstall --client other-hosts --purge
 ```
 
-There is nothing host-specific to undo, so `--client other-hosts` on its own only reports that. `--purge` is what deletes `~/.cognigy-plugin` — and that file is shared by every client, so don't pass it while another client is still installed.
+There is nothing host-specific to undo, so `--client other-hosts` on its own only reports that. `--purge` is what deletes `~/.cognigy-plugin` and the API key in the credential store — and those are shared by every client, so don't pass it while another client is still installed.
 
 ## Troubleshooting
 

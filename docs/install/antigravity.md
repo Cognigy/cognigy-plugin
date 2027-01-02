@@ -5,7 +5,7 @@ Antigravity has a first-class plugin format, so the installer builds a real plug
 |                  |                                                                         |
 | ---------------- | ----------------------------------------------------------------------- |
 | **You get**      | Tools, skills, and agents — the full surface                            |
-| **Credentials**  | `~/.cognigy-plugin/config.json` (`chmod 600`) — never in mcp_config     |
+| **Credentials**  | API key in the OS credential store — never in mcp_config                |
 | **Extra steps**  | None — restart Antigravity                                              |
 | **Requires**     | Nothing; the installer does not need `agy` on PATH                      |
 | **Auto-updates** | Yes — engine every launch, skills and agents on the launch after a bump |
@@ -40,7 +40,7 @@ Antigravity moved plugin installs into `~/.gemini/config/` in CLI v1.0.2; older 
 
 ## Credentials
 
-The API key is **not** written into any `mcp_config.json` — that file is shared, hand-edited, and routinely pasted into bug reports. It goes to `~/.cognigy-plugin/config.json` (`0600`), which the engine reads whenever `COGNIGY_API_BASE_URL` / `COGNIGY_API_KEY` are absent from the environment. The plugin's server entry therefore carries no `env` at all.
+The API key is **not** written into any `mcp_config.json` — that file is shared, hand-edited, and routinely pasted into bug reports. It goes into your operating system's credential store, and `~/.cognigy-plugin/config.json` holds the URL and a reference to it. The engine reads that file whenever `COGNIGY_API_BASE_URL` / `COGNIGY_API_KEY` are absent from the environment. See [Configuration](../../README.md#configuration) for a machine without a credential store. The plugin's server entry therefore carries no `env` at all.
 
 ## Updating
 
@@ -64,7 +64,7 @@ One caveat for existing installs: the launcher lives outside the versioned engin
 npx -y -p @cognigy/plugin-engine@latest cognigy-setup uninstall --client antigravity
 ```
 
-Removes the plugin directory and both registry entries — again without needing `agy`. Drop `--client` to uninstall from every client; add `--purge` to also delete `~/.cognigy-plugin`, the credentials file every client shares.
+Removes the plugin directory and both registry entries — again without needing `agy`. Drop `--client` to uninstall from every client; add `--purge` to also delete `~/.cognigy-plugin` and the API key in the credential store, the credentials every client shares.
 
 ## Notes and caveats
 
