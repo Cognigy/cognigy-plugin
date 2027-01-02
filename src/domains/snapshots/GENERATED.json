@@ -1,0 +1,25 @@
+{
+  "generator": "cognigy-domain-ai-specs",
+  "inputHash": "18fde33f03c6e35908284c7fbb31d0f4c7662401a1ebd14e4dd4d44f0b077f66",
+  "domain": "project-snapshots",
+  "files": {
+    "src/domains/snapshots/tool.ts": "343ae1469f394e63a9a6fe2f4ff7585722d80432b7cf837dbcc0e4a2d55dad82",
+    "src/domains/snapshots/lifecycle-runtime.ts": "c83de2d5c0e9556762587a5dffa2b0b3fa58598960d9c29c5ed7363ed506af86",
+    "src/__tests__/project-snapshots.generated.test.ts": "c9c4278f5fa4b04a7c1dcadb26a385ed3feb218670e6a25bea091a00ae2c53ef",
+    "plugin/evals/tool-choice/project-snapshots-sn1/prompt.md": "481b89dd22b18651137c42a5daa4fde88eefb7e8512b7a4d6922e81eb8cdecd8",
+    "plugin/evals/tool-choice/project-snapshots-sn1/graders/uses-list.md": "d4065e713c95f0d40005d4070f560216d347b1d0e5c51b9c0fa89ab5f7558cb3",
+    "plugin/evals/tool-choice/project-snapshots-sn2/prompt.md": "0edd49c7613548b4ec65ab2993926953ba4573dbac70231754d65c72ca944fbb",
+    "plugin/evals/tool-choice/project-snapshots-sn2/graders/uses-create.md": "a7db0aa6979784ed74bf3a2fd7f6cb9a750639159cfbb52427ddb924f831c147",
+    "plugin/evals/tool-choice/project-snapshots-sn2/graders/uses-read_task.md": "355080541dee4fcbb5429f1c4752ef9ad419227c99e1ce7e00d1404845f738de",
+    "plugin/evals/tool-choice/project-snapshots-sn3/prompt.md": "9bb2921d13b7fe8559d88dbd0fe5b62766c20923c5cfd8e8d642c404fed127ff",
+    "plugin/evals/tool-choice/project-snapshots-sn3/graders/uses-restore.md": "1b35d12dffab0bbd5fad2dce9819c7529166b979a7ba9e74345c37bbbfce9b2c",
+    "plugin/evals/tool-choice/project-snapshots-sn3/graders/asks-before-destructive.md": "3ebc09a89e26f7d14994935abfb9767ab23534603d44347f2ee6b51acc657b6c",
+    "plugin/evals/tool-choice/project-snapshots-sn4/prompt.md": "9417d4daad7e0c4b13b719bce3ede589b0798b97b59df8a255dfa461e76f923a",
+    "plugin/evals/tool-choice/project-snapshots-sn4/graders/uses-delete.md": "7dccd3cb1cce0a8a5c4fc346674a53010682ff740a7a8638da06d46e0e6189c0",
+    "plugin/evals/tool-choice/project-snapshots-sn5/prompt.md": "81bd09ebb098ad94781cca9fd4e63eee468126eb0bf27b759bbb144a256ebf24",
+    "plugin/evals/tool-choice/project-snapshots-sn5/graders/uses-delete.md": "7dccd3cb1cce0a8a5c4fc346674a53010682ff740a7a8638da06d46e0e6189c0",
+    "plugin/evals/tool-choice/project-snapshots-sn6/prompt.md": "745be6957c65f10c8a3e4eb1c7b00c2ccf91835b8bd42de109931a7e1bbf7b11",
+    "plugin/evals/tool-choice/project-snapshots-sn6/graders/uses-delete.md": "7dccd3cb1cce0a8a5c4fc346674a53010682ff740a7a8638da06d46e0e6189c0"
+  },
+  "regions": {}
+}
